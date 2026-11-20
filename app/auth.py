@@ -291,22 +291,23 @@ async def get_user_services(user_id: int) -> list[dict]:
 async def has_service_access(user_id: int, service_slug: str) -> bool:
     """Check if user has access to a specific service"""
     async with async_session() as session:
-        user_result = await session.execute(select(User).where(User.id == user_id))
-        user = user_result.scalar_one_or_none()
+        return await service_access_in_session(session, user_id, service_slug)
 
-        if user and user.is_admin:
-            return True
 
-        result = await session.execute(
-            select(UserServiceAccess)
-            .join(Service, UserServiceAccess.service_id == Service.id)
-            .where(
-                UserServiceAccess.user_id == user_id,
-                Service.slug == service_slug,
-                Service.is_active == True,
-            )
+async def service_access_in_session(session, user_id: int, service_slug: str) -> bool:
+    if await session.scalar(select(User.is_admin).where(User.id == user_id)):
+        return True
+
+    result = await session.execute(
+        select(UserServiceAccess.id)
+        .join(Service, UserServiceAccess.service_id == Service.id)
+        .where(
+            UserServiceAccess.user_id == user_id,
+            Service.slug == service_slug,
+            Service.is_active.is_(True),
         )
-        return result.scalar_one_or_none() is not None
+    )
+    return result.scalar_one_or_none() is not None
 
 
 async def grant_service_access(user_id: int, service_id: int, role: str = "user"):

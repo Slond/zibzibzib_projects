@@ -31,7 +31,7 @@ from app.services.scheduler import poll_yandex_devices, process_recurring_transa
 from app.services.activity import purge_activity_history
 from app.services.awg.runtime import poll_traffic
 from app.services.currency import CurrencyRateUnavailable
-from app.routers import dashboard, finance, weather, activity, vpn, jobs, sport
+from app.routers import dashboard, finance, weather, activity, vpn, jobs, sport, sport_coaching
 
 logging.basicConfig(
     level=logging.INFO,
@@ -173,6 +173,7 @@ app.include_router(activity.router)
 app.include_router(vpn.router)
 app.include_router(jobs.router)
 app.include_router(sport.router)
+app.include_router(sport_coaching.router)
 
 
 # ============ Shared Auth Routes ============

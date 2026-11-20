@@ -5,11 +5,13 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     Date,
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -476,6 +478,39 @@ class SportWorkspace(Base):
     revision = Column(Integer, nullable=False, default=0)
     document = Column(Text, nullable=False)
     updated_at = Column(DateTime, nullable=False, default=utcnow)
+
+
+class SportCoachLink(Base):
+    __tablename__ = "sport_coach_links"
+    __table_args__ = (
+        CheckConstraint("athlete_id != coach_id", name="sport_coach_distinct_users"),
+        CheckConstraint("history_days IN (0, 30)", name="sport_coach_history_days"),
+        CheckConstraint("status IN ('pending', 'active', 'closed')", name="sport_coach_status"),
+    )
+
+    athlete_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    coach_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    status = Column(String(8), nullable=False)
+    history_days = Column(Integer, nullable=False)
+    visible_from = Column(Date, nullable=True)
+
+
+class SportCoachReview(Base):
+    __tablename__ = "sport_coach_reviews"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["athlete_id", "coach_id"], ["sport_coach_links.athlete_id", "sport_coach_links.coach_id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    athlete_id = Column(Integer, primary_key=True)
+    workout_id = Column(String(32), primary_key=True)
+    coach_id = Column(Integer, primary_key=True)
+    comment = Column(Text, nullable=False)
+    workout_version = Column(String(64), nullable=False)
+    reviewed_workout = Column(Text, nullable=False)
+    reviewed_at = Column(DateTime, nullable=False, default=utcnow)
 
 
 # ============================================

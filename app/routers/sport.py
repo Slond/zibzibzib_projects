@@ -10,12 +10,15 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.sqlite import insert
 
 from app.auth import get_current_user, has_service_access
-from app.database import SportWorkspace, async_session, utcnow
-from app.services.sport import SportState, SportUpdate, empty_workspace, refresh_future_workouts, today, upgrade_workspace
+from app.database import SportCoachReview, SportWorkspace, async_session, utcnow
+from app.services.sport import (
+    SportState, SportUpdate, add_workout_ids, empty_workspace, load_workspace,
+    refresh_future_workouts, today, upgrade_workspace,
+)
 from app.services.sport_lookup import ExerciseImport, import_exercise
 from app.services.sport_catalog import SHARED_EXERCISES
 
@@ -24,7 +27,7 @@ templates = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "tem
 lookup_limits = OrderedDict()
 
 
-async def require_user(request):
+async def require_user(request: Request):
     user = await get_current_user(request)
     if not user:
         raise HTTPException(401, "Войдите в аккаунт")
@@ -43,7 +46,7 @@ async def snapshot(user_id):
     async with async_session() as session:
         await ensure_workspace(session, user_id)
         row = await session.get(SportWorkspace, user_id)
-        result = {"state": upgrade_workspace(json.loads(row.document)), "revision": row.revision,
+        result = {"state": load_workspace(json.loads(row.document), user_id), "revision": row.revision,
                   "today": today(), "timezone": "Asia/Almaty"}
         await session.commit()
         return result
@@ -60,6 +63,10 @@ async def index(request: Request):
     boot = await snapshot(user.id)
     boot["catalog"] = SHARED_EXERCISES
     boot["user"] = {"id": user.id, "name": user.name or user.email}
+    async with async_session() as session:
+        boot["reviewedWorkouts"] = list(await session.scalars(
+            select(SportCoachReview.workout_id).where(SportCoachReview.athlete_id == user.id).distinct()
+        ))
     return templates.TemplateResponse(request=request, name="sport/index.html", context={"boot": boot})
 
 
@@ -114,8 +121,9 @@ async def put_state(request: Request):
         row = await session.get(SportWorkspace, user.id)
         if row.revision != payload.revision:
             raise HTTPException(409, "Журнал изменён в другой вкладке. Скачайте черновик и обновите страницу.")
-        document = refresh_future_workouts(upgrade_workspace(json.loads(row.document)),
-                                          upgrade_workspace(payload.state.model_dump(exclude_none=True)))
+        previous = load_workspace(json.loads(row.document), user.id)
+        document = refresh_future_workouts(previous, upgrade_workspace(payload.state.model_dump(exclude_none=True)))
+        add_workout_ids(document, user.id, previous=previous)
         SportState.model_validate(document)
         result = await session.execute(update(SportWorkspace).where(
             SportWorkspace.user_id == user.id, SportWorkspace.revision == payload.revision,

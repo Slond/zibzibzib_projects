@@ -1,0 +1,167 @@
+{% set root = '/sport/coaching' %}
+{% set titles = {'coaches': 'Мой тренер', 'students': 'Ученики', 'journal': athlete_name, 'review': workout.title if workout else '', 'feedback': 'Отзывы тренера'} %}
+{% macro day_label(day) %}{{ day[8:] }}.{{ day[5:7] }}.{{ day[:4] }}{% endmacro %}
+{% macro status_badge(item) %}
+<span class="badge {{ 'green' if item.status == 'done' else 'blue' }}">{{ 'Выполнено' if item.status == 'done' else 'Частично' }}</span>
+{% endmacro %}
+{% macro results(item) %}
+<div class="coach-exercises">
+    {% for exercise in item.exercises %}
+    <div class="coach-exercise">
+        <div>
+            <h3>{{ exercise.name }}</h3>
+            <p class="small muted">{% if exercise.planned_sets %}В плане {{ exercise.planned_sets }} × {{ exercise.planned_reps }}{% else %}Добавлено во время занятия{% endif %}</p>
+        </div>
+        {% if exercise.sets %}
+        <ol class="coach-sets" aria-label="Результаты подходов">
+            {% for result in exercise.sets %}
+            <li><span class="muted">{{ loop.index }}.</span> {% if result %}{{ result.weight | replace('.', ',') }} кг × {{ result.reps }}{% else %}—{% endif %}</li>
+            {% endfor %}
+        </ol>
+        {% else %}
+        <p class="small muted">Без выполненных подходов</p>
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>
+{% endmacro %}
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#141819">
+    <title>{{ titles[view] }} · Спорт</title>
+    <link rel="stylesheet" href="/static/sport/styles.css?v=12">
+</head>
+<body>
+<header class="topbar coach-topbar">
+    <a class="subtle-link" href="/sport#overview">← Спорт</a>
+    <nav class="coach-nav" aria-label="Работа с тренером">
+        <a href="{{ root }}" {% if view == 'coaches' %}aria-current="page"{% endif %}>Мой тренер</a>
+        <a href="{{ root }}/students" {% if view in ('students', 'journal', 'review') %}aria-current="{% if view == 'students' %}page{% else %}true{% endif %}"{% endif %}>Ученики</a>
+    </nav>
+</header>
+<main class="coach-main">
+    {% if view == 'journal' %}<a class="subtle-link coach-back" href="{{ root }}/students">← Ученики</a>{% endif %}
+    {% if view == 'review' %}<a class="subtle-link coach-back" href="{{ root }}/students/{{ athlete_id }}">← Журнал ученика</a>{% endif %}
+    {% if view == 'feedback' %}<a class="subtle-link coach-back" href="/sport#history">← История тренировок</a>{% endif %}
+    <div class="page-head">
+        <div>
+            <h1>{{ titles[view] }}</h1>
+            {% if view == 'journal' %}<p>Доступ к результатам с {{ visible_from.strftime('%d.%m.%Y') }}</p>{% endif %}
+            {% if view == 'review' %}<p>{{ day_label(workout.day) }} · {{ workout.duration }} мин</p>{% endif %}
+        </div>
+        {% if view == 'review' %}{{ status_badge(workout) }}{% endif %}
+    </div>
+    {% if error %}<p class="coach-message" role="alert">{{ error }}</p>{% endif %}
+
+    {% if view == 'coaches' %}
+    <div class="stack">
+        <section class="panel">
+            <div class="panel-head"><h2>Пригласить тренера</h2></div>
+            <form class="panel-body coach-form" method="post" action="{{ root }}/invitations">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <label>Email аккаунта тренера<input name="email" type="email" autocomplete="off" maxlength="254" required value="{{ email | default('') }}"></label>
+                <label>Какие результаты открыть
+                    <select name="history">
+                        <option value="from_today" {% if history == 'from_today' %}selected{% endif %}>С даты подключения</option>
+                        <option value="last_30_days" {% if history != 'from_today' %}selected{% endif %}>Последние 30 дней и новые занятия</option>
+                    </select>
+                </label>
+                <p class="small muted">После принятия приглашения тренер увидит план и выполненные подходы. Личные заметки видишь только ты.</p>
+                <button class="btn" type="submit">Пригласить</button>
+            </form>
+        </section>
+        {% if links %}
+        <section class="panel">
+            <div class="panel-head"><h2>Доступ к моим тренировкам</h2></div>
+            {% for link, coach in links %}
+            <div class="coach-row">
+                <div><h3>{{ coach.name or coach.email }}</h3><p class="small muted">{% if link.status == 'active' %}Доступ с {{ link.visible_from.strftime('%d.%m.%Y') }}{% else %}Ожидает принятия{% endif %}</p></div>
+                <form method="post" action="{{ root }}/coaches/{{ coach.id }}/remove">
+                    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                    <button class="btn secondary small" type="submit">{{ 'Отозвать доступ' if link.status == 'active' else 'Отменить приглашение' }}</button>
+                </form>
+            </div>
+            {% endfor %}
+        </section>
+        {% endif %}
+    </div>
+    {% elif view == 'students' %}
+    <section class="panel" aria-label="Приглашения и ученики">
+        {% for link, athlete in links %}
+        <div class="coach-row">
+            <div>
+                <h3>{% if link.status == 'active' %}<a class="row-link" href="{{ root }}/students/{{ athlete.id }}">{{ athlete.name or athlete.email }}</a>{% else %}{{ athlete.name or athlete.email }}{% endif %}</h3>
+                <p class="small muted">{% if link.status == 'active' %}Доступ с {{ link.visible_from.strftime('%d.%m.%Y') }}{% else %}Приглашает тебя тренером{% endif %}</p>
+            </div>
+            {% if link.status == 'active' %}
+            <a class="btn secondary small" href="{{ root }}/students/{{ athlete.id }}">Открыть журнал</a>
+            {% else %}
+            <form class="inline wrap" method="post" action="{{ root }}/students/{{ athlete.id }}/invitation">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <button class="btn secondary small" name="action" value="decline" type="submit">Отклонить</button>
+                <button class="btn small" name="action" value="accept" type="submit">Принять</button>
+            </form>
+            {% endif %}
+        </div>
+        {% else %}<p class="panel-body muted">Здесь появятся приглашения от учеников.</p>{% endfor %}
+    </section>
+    {% elif view == 'journal' %}
+    <section class="panel" aria-label="Тренировки ученика">
+        {% for item in workouts %}
+        <div class="coach-row">
+            <div>
+                <p class="small muted">{{ day_label(item.day) }} · {{ item.duration }} мин</p>
+                <h3><a class="row-link" href="{{ root }}/students/{{ athlete_id }}/workouts/{{ item.id }}">{{ item.title }}</a></h3>
+            </div>
+            <div class="inline wrap">
+                {{ status_badge(item) }}
+                {% if item.id in versions %}
+                    <span class="badge {{ 'orange' if versions[item.id] != current_versions[item.id] else '' }}">{{ 'Результаты обновлены' if versions[item.id] != current_versions[item.id] else 'Просмотрено' }}</span>
+                {% else %}<span class="badge">К разбору</span>{% endif %}
+            </div>
+        </div>
+        {% else %}<p class="panel-body muted">За этот период пока нет завершённых тренировок.</p>{% endfor %}
+    </section>
+    {% if next_before %}<a class="btn secondary section-space" href="?before={{ next_before }}">Более ранние тренировки</a>{% endif %}
+    {% elif view == 'review' %}
+    <div class="stack">
+        <section class="panel">
+            <div class="panel-head"><h2>План и выполненные подходы</h2></div>
+            {{ results(workout) }}
+        </section>
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Разбор тренировки</h2>
+                {% if review %}<span class="badge {{ 'orange' if review.workout_version != version else 'green' }}">{{ 'Результаты обновлены' if review.workout_version != version else 'Просмотрено' }}</span>{% endif %}
+            </div>
+            <form class="panel-body coach-form" action="{{ root }}/students/{{ athlete_id }}/workouts/{{ workout.id }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <input type="hidden" name="version" value="{{ version }}">
+                <label>Комментарий для ученика <span class="muted">(по желанию)</span><textarea name="comment" rows="4" maxlength="3000">{{ draft if draft is defined else (review.comment if review else '') }}</textarea></label>
+                <button class="btn" type="submit">Сохранить разбор</button>
+            </form>
+            {% if review and review.workout_version != version %}
+            <details class="coach-previous"><summary>Результаты на момент прошлого отзыва</summary>{{ results(reviewed_workout) }}</details>
+            {% endif %}
+        </section>
+    </div>
+    {% elif view == 'feedback' %}
+    <div class="stack">
+        {% for review, coach, item, reviewed_on in feedback %}
+        <article class="panel">
+            <div class="panel-head">
+                <div><h2>{{ item.title }}</h2><p class="small muted">{{ coach }} · {{ reviewed_on.strftime('%d.%m.%Y') }}</p></div>
+                <span class="badge {{ 'orange' if review.workout_version != current_version else 'green' }}">{{ 'Прошлая версия' if review.workout_version != current_version else 'Просмотрено' }}</span>
+            </div>
+            {% if review.comment %}<p class="panel-body coach-comment">{{ review.comment }}</p>{% endif %}
+            <details class="coach-previous"><summary>Результаты на момент отзыва</summary>{{ results(item) }}</details>
+        </article>
+        {% endfor %}
+    </div>
+    {% endif %}
+</main>
+</body>
+</html>

@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -18,6 +19,7 @@ TEMPLATES = {"lower": ["front", "press", "rdl", "curl", "calf"],
              "upper": ["bench", "row"], "home": ["squat", "bridge"]}
 TemplateID = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")]
 ExerciseID = TemplateID
+WorkoutID = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 ZONE = ZoneInfo("Asia/Almaty")
 
 
@@ -142,6 +144,7 @@ class WorkoutPlan(StrictModel):
 
 
 class TrainingSession(StrictModel):
+    workoutId: WorkoutID | None = None
     template: TemplateID
     originalTemplate: TemplateID
     status: Literal["planned", "started", "done", "partial", "skipped", "moved"] = "planned"
@@ -255,6 +258,9 @@ class Snapshot(StrictModel):
 
     @model_validator(mode="after")
     def session_dates(self):
+        workout_ids = [session.workoutId for session in self.sessions.values() if session.workoutId is not None]
+        if len(workout_ids) != len(set(workout_ids)):
+            raise ValueError("Duplicate workout IDs")
         archived = set(self.deletedTemplates)
         if archived & set(self.templates) or len(archived) != len(self.deletedTemplates):
             raise ValueError("Deleted workouts cannot remain in the library")
@@ -368,6 +374,32 @@ def upgrade_workspace(document):
     if result.get("undo"):
         result["undo"]["snapshot"] = upgrade_workspace(result["undo"]["snapshot"])
     return result
+
+
+def add_workout_ids(document, user_id, *, previous=None):
+    """Give old records a stable identity and keep IDs when an older client saves."""
+    existing = previous["sessions"] if previous is not None else {}
+
+    def fill(sessions):
+        used = {item["workoutId"] for item in sessions.values() if item.get("workoutId")}
+        for day, item in sessions.items():
+            if item.get("workoutId"):
+                continue
+            if previous is None:
+                candidate = uuid5(NAMESPACE_URL, f"zibzibzib/sport/{user_id}/{day}").hex
+            else:
+                candidate = existing.get(day, {}).get("workoutId") or uuid4().hex
+            item["workoutId"] = uuid4().hex if candidate in used else candidate
+            used.add(item["workoutId"])
+
+    fill(document["sessions"])
+    if document.get("undo"):
+        fill(document["undo"]["snapshot"]["sessions"])
+    return document
+
+
+def load_workspace(document, user_id):
+    return add_workout_ids(upgrade_workspace(document), user_id)
 
 
 def refresh_future_workouts(previous, document, current_day=None):

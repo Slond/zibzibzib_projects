@@ -41,3 +41,29 @@
 .hero-no-upcoming{grid-template-columns:minmax(0,1fr);align-items:center}
 @container (max-width:700px){.workout-focus-grid .hero-upcoming{grid-template-columns:minmax(0,1fr)}.workout-focus-grid .muscle-map{grid-column:1;grid-row:2;width:100%;display:flex;align-items:center;gap:15px;text-align:left}.workout-focus-grid .muscle-map svg{width:100px;flex-shrink:0}.workout-focus-grid .muscle-map figcaption{max-width:180px;margin:0}}
 @container (max-width:520px){.workout-focus-grid{grid-template-columns:minmax(0,1fr)}.workout-result{gap:10px}.workout-result h2{font-size:21px}.workout-result-metrics{display:flex;flex-wrap:wrap;gap:12px}.workout-result .subtle-link{padding-top:0}}
+.coach-topbar{height:auto;min-height:65px;gap:14px;padding-block:10px}
+.coach-nav{display:flex;flex-wrap:wrap;gap:5px}
+.coach-nav a{padding:8px 10px;border-radius:7px;color:var(--muted)}
+.coach-nav a:hover,.coach-nav a[aria-current]{background:var(--green-bg);color:var(--green)}
+.coach-main{max-width:940px}
+.coach-main :is(h1,h2,h3,p){overflow-wrap:anywhere}
+.coach-back{display:inline-block;margin-bottom:16px}
+.coach-form{display:grid;gap:16px}
+.coach-form label{max-width:620px}
+.coach-form .btn{justify-self:start}
+.coach-row,.coach-exercise{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px 21px}
+.coach-row+.coach-row,.coach-exercise+.coach-exercise,.coach-previous{border-top:1px solid var(--line)}
+.coach-row h3,.coach-exercise h3{margin-bottom:3px}
+.coach-row form{flex-shrink:0}
+.coach-exercise{align-items:flex-start}
+.coach-sets{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;list-style:none;margin:0;padding:0}
+.coach-sets li{background:var(--raised);padding:4px 8px;border-radius:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.coach-message{background:#3b332b;color:var(--orange);padding:12px 15px;margin-bottom:18px;border-radius:8px}
+.coach-comment{white-space:pre-wrap}
+.coach-previous summary{cursor:pointer;padding:14px 21px;color:var(--green)}
+@media(max-width:650px){
+ .coach-row,.coach-exercise{align-items:flex-start;flex-direction:column}
+ .coach-sets{justify-content:flex-start}
+ .coach-topbar{justify-content:space-between}
+ .coach-nav a{padding:7px}
+}
