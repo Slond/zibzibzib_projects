@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {toKg, fromKg, resizeSets, KG_PER_LB} = require('../app/static/sport/workout-model.js');
+const {toKg, fromKg, resizeSets, previousExerciseSets, KG_PER_LB} = require('../app/static/sport/workout-model.js');
 
 function workout() {
   const plan = {title: 'Workout', exercises: [{id: 'press', sets: 3, reps: '10', rest: 90}]};
@@ -42,6 +42,29 @@ test('decimal entry accepts comma and dot, rounds to tenths and retains the unit
   assert.equal(fromKg(toKg('100,26', 'lbs'), 'lbs'), '100.3');
   assert.equal(fromKg('2.55', 'kg'), '2.6');
   assert.throws(() => toKg('12,3,4', 'kg'));
+});
+
+test('the latest workout with confirmed sets keeps the original positions and weights', () => {
+  const older = workout();
+  const latest = workout();
+  latest.status = 'partial';
+  latest.sets.press = [
+    {weight: '22.5', reps: '8', done: true},
+    {weight: '25', reps: '10', done: false},
+    {weight: '30', reps: '6', done: true},
+  ];
+  const sessions = {
+    '2026-11-17': latest,
+    '2026-11-16': older,
+    '2026-11-19': {...workout(), status: 'moved'},
+    '2026-11-18': {...workout(), status: 'planned', sets: {press: [{weight: '40', reps: '8', done: false}]}},
+    '2026-11-20': workout(),
+  };
+  const previous = previousExerciseSets(sessions, '2026-11-20', 'press');
+  assert.deepEqual(previous, latest.sets.press);
+  assert.deepEqual(previous.map(set => set.done ? set.weight : null), ['22.5', null, '30']);
+  assert.deepEqual(previousExerciseSets(sessions, '2026-11-16', 'press'), []);
+  assert.deepEqual(previousExerciseSets(sessions, '2026-11-20', 'row'), []);
 });
 
 test('adding/removing sets changes this session and retains completed results and original plan', () => {

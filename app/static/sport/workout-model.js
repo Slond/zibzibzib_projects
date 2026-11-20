@@ -41,6 +41,20 @@
     return true;
   }
 
+  function previousExerciseSets(sessions, day, id) {
+    let latestDay = '';
+    let latestSets = [];
+    for (const [sessionDay, session] of Object.entries(sessions)) {
+      if (sessionDay >= day || sessionDay <= latestDay || session.status === 'moved') continue;
+      const sets = session.sets[id];
+      if (sets?.some(set => set.done) && session.plan?.exercises.some(exercise => exercise.id === id)) {
+        latestDay = sessionDay;
+        latestSets = sets;
+      }
+    }
+    return latestSets;
+  }
+
   function dashboardFocus(sessions, today) {
     const current = sessions[today];
     const next = Object.entries(sessions)
@@ -56,5 +70,5 @@
     return next ? {mode: 'upcoming', next} : {mode: 'rest'};
   }
 
-  return {KG_PER_LB, MAX_KG, toKg, fromKg, resizeSets, dashboardFocus};
+  return {KG_PER_LB, MAX_KG, toKg, fromKg, resizeSets, previousExerciseSets, dashboardFocus};
 });
