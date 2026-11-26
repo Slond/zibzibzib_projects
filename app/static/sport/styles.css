@@ -6,7 +6,7 @@
 
 .sidebar-back{display:block;margin-top:13px;color:var(--green)}.storage-warning .btn{margin:5px 0 0 10px}.storage-warning span{margin-right:10px}
 
-.stat-action{display:block;text-align:left;padding:0;font-size:20px;margin-top:10px;line-height:1.4;font-weight:550;color:var(--green)}.stat-action:hover{text-decoration:underline}.workout-library{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}.workout-library .panel{margin:0}.template-description{font-size:12px;color:var(--muted);line-height:1.8;margin-bottom:20px;white-space:pre-wrap}.template-exercises{margin:0;padding-left:20px;font-size:12px}.template-exercises li{padding:11px 0;border-top:1px solid var(--line)}.template-exercises li span:first-child{display:block}.template-exercises li span:last-child{display:block;margin-top:4px;font-size:11px}.calendar-tabs{display:inline-flex;gap:3px;background:var(--panel);border:1px solid var(--line);padding:4px;border-radius:9px;margin-bottom:22px}.calendar-tabs button{padding:8px 18px;font-size:12px;border-radius:6px;color:var(--muted)}.calendar-tabs button[aria-selected=true]{color:var(--green);background:var(--green-bg)}.schedule-panel{max-width:850px}.schedule-week{margin:22px 0}.schedule-row{display:grid;grid-template-columns:155px minmax(0,1fr);align-items:center;gap:20px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px;color:var(--text)}.schedule-row select{margin:0}.schedule-details{margin-top:24px}.editor-exercises{margin-top:16px;display:flex;flex-direction:column;gap:14px}.editor-exercise{padding:16px;border:1px solid var(--line);border-radius:10px}.editor-exercise h3{font-size:13px;line-height:1.5}.editor-exercise .between{align-items:flex-start}.editor-exercise .inline{gap:5px}.editor-exercise .icon-btn{width:29px;height:29px;flex-shrink:0}.prescription-fields{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin:15px 0 12px}.editor-exercise .source-link{margin-top:10px}.editor-picker{background:#171e1b;border:1px solid var(--line);padding:16px;border-radius:10px;margin-top:18px}.editor-picker #editor-results{max-height:290px;overflow:auto}.editor-picker h3{font-size:12px}.editor-picker .search-result{gap:8px}.editor-picker .search-result:last-child{border:0}@media(max-width:1100px){.workout-library{grid-template-columns:1fr}.calendar-layout{grid-template-columns:1fr}.calendar-layout>aside{grid-row:auto}.calendar-cell{min-height:110px}.day-detail .btn{width:auto;margin-right:7px}.calendar-event{font-size:10px}}@media(max-width:650px){.schedule-row{grid-template-columns:95px minmax(0,1fr);gap:10px;font-size:11px}.schedule-row select{font-size:11px}.prescription-fields{gap:8px}.editor-exercise{padding:12px}.editor-exercise>.between{flex-wrap:wrap;gap:9px}.editor-exercise>.between>.inline{margin-left:auto}.calendar-cell{min-height:85px}.calendar-event{font-size:9px}.workout-library .panel-head{flex-wrap:wrap}.workout-template .panel-head>.inline{margin-left:auto}.calendar-tabs{display:flex}.calendar-tabs button{flex:1}}
+.stat-action{display:block;text-align:left;padding:0;font-size:20px;margin-top:10px;line-height:1.4;font-weight:550;color:var(--green)}.stat-action:hover{text-decoration:underline}.workout-library{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}.workout-library .panel{margin:0}.template-description{font-size:12px;color:var(--muted);line-height:1.8;margin-bottom:20px;white-space:pre-wrap}.template-exercises{margin:0;padding-left:20px;font-size:12px}.template-exercises li{padding:11px 0;border-top:1px solid var(--line)}.template-exercises li span:first-child{display:block}.template-exercises li span:last-child{display:block;margin-top:4px;font-size:11px}.calendar-tabs{display:inline-flex;gap:3px;background:var(--panel);border:1px solid var(--line);padding:4px;border-radius:9px;margin-bottom:22px}.calendar-tabs button{padding:8px 18px;font-size:12px;border-radius:6px;color:var(--muted)}.calendar-tabs button[aria-selected=true]{color:var(--green);background:var(--green-bg)}.schedule-panel{max-width:850px}.schedule-week{margin:22px 0}.schedule-row{display:grid;grid-template-columns:155px minmax(0,1fr);align-items:center;gap:20px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px;color:var(--text)}.schedule-row select{margin:0}.schedule-details{margin-top:24px}.editor-exercises{margin-top:16px;display:flex;flex-direction:column;gap:14px}.editor-exercise{padding:16px;border:1px solid var(--line);border-radius:10px}.editor-exercise h3{font-size:13px;line-height:1.5}.editor-exercise .between{align-items:flex-start}.editor-exercise .inline{gap:5px}.editor-exercise .icon-btn{width:29px;height:29px;flex-shrink:0}.prescription-fields{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin:15px 0 12px}.editor-exercise .source-link{margin-top:10px}.editor-picker{background:#171e1b;border:1px solid var(--line);padding:16px;border-radius:10px;margin-top:18px}.editor-picker h3{font-size:12px}.editor-picker .search-result{gap:8px}.editor-picker .search-result:last-child{border:0}@media(max-width:1100px){.workout-library{grid-template-columns:1fr}.calendar-layout{grid-template-columns:1fr}.calendar-layout>aside{grid-row:auto}.calendar-cell{min-height:110px}.day-detail .btn{width:auto;margin-right:7px}.calendar-event{font-size:10px}}@media(max-width:650px){.schedule-row{grid-template-columns:95px minmax(0,1fr);gap:10px;font-size:11px}.schedule-row select{font-size:11px}.prescription-fields{gap:8px}.editor-exercise{padding:12px}.editor-exercise>.between{flex-wrap:wrap;gap:9px}.editor-exercise>.between>.inline{margin-left:auto}.calendar-cell{min-height:85px}.calendar-event{font-size:9px}.workout-library .panel-head{flex-wrap:wrap}.workout-template .panel-head>.inline{margin-left:auto}.calendar-tabs{display:flex}.calendar-tabs button{flex:1}}
 
 .workout-template h2,.editor-exercise h3{overflow-wrap:anywhere}.workout-template .panel-head>div:first-child{min-width:0}.template-description{overflow-wrap:anywhere}
 
@@ -61,7 +61,30 @@
 .coach-message{background:#3b332b;color:var(--orange);padding:12px 15px;margin-bottom:18px;border-radius:8px}
 .coach-comment{white-space:pre-wrap}
 .coach-previous summary{cursor:pointer;padding:14px 21px;color:var(--green)}
+.workout-exercise-add{margin-bottom:16px}
+.picker-matches{max-height:min(290px,35vh);overflow:auto}
+.catalog-toolbar{flex-wrap:wrap}
+.catalog-toolbar>input{min-width:0}
+.catalog-filter{position:relative}
+.catalog-filter>summary{list-style:none;cursor:pointer;white-space:nowrap}
+.catalog-filter>summary::-webkit-details-marker{display:none}
+.catalog-filter>summary::after{content:"▾";color:var(--muted)}
+.catalog-filter[open]>summary::after{content:"▴"}
+.catalog-filter [data-filter-count]{color:var(--green)}
+.catalog-filter [data-filter-count]:empty{display:none}
+.catalog-filter-panel{position:absolute;z-index:3;top:calc(100% + 6px);right:0;width:270px;
+ max-height:min(330px,55vh);overflow:auto;padding:8px;background:var(--panel);
+ border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 25px #0006}
+.catalog-filter-option,.catalog-muscle-group>summary{cursor:pointer;padding:8px;border-radius:5px;color:var(--text)}
+.catalog-filter-option:hover,.catalog-muscle-group>summary:hover{background:var(--raised)}
+.catalog-filter-option{display:flex;align-items:center;gap:8px;font-size:12px}
+.catalog-filter-option input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--green)}
+.catalog-muscle-group>summary{font-size:12px}
+.catalog-muscle-options{margin-left:12px;padding-left:7px;border-left:1px solid var(--line)}
 @media(max-width:650px){
+ .catalog-toolbar{position:relative}
+ .catalog-filter{position:static}
+ .catalog-filter-panel{left:0;right:auto;width:min(270px,100%)}
  .coach-row,.coach-exercise{align-items:flex-start;flex-direction:column}
  .coach-sets{justify-content:flex-start}
  .coach-topbar{justify-content:space-between}
