@@ -17,7 +17,7 @@ import chess
 import httpx
 from sqlalchemy import select
 
-from .analysis import DEEP_NODES, material, display_eval, expected, line_steps, quick_eval
+from .analysis import BASE_NODES, DEEP_NODES, display_eval, expected, line_steps, material, quick_eval
 from .archive import read_pgn
 from .insights import opening_family
 from .models import ChessGame
@@ -375,13 +375,18 @@ def play_from(board, line):
     return after
 
 
-async def analyse_position(engine, path, compare=None):
+async def analyse_position(engine, path, compare=None, *, preview=False):
     board = play_game(path.split())
     color = board.turn
-    best = await quick_eval(engine, board, DEEP_NODES, multipv=3)
+    nodes = min(BASE_NODES, DEEP_NODES) if preview else DEEP_NODES
+    best = await quick_eval(engine, board, nodes, multipv=3)
     candidates = [{"score": display_eval(info, chess.WHITE),
                    "line": line_steps(board, info.get("pv", []), limit=12)} for info in best if info.get("pv")]
     result = {"score": display_eval(best[0], chess.WHITE), "candidates": candidates, "mistakes": []}
+    if preview and candidates:
+        return {**result, "preview": True}
+    if not candidates:
+        return result
     optimal = expected(best[0], color, board.ply())
 
     async def compare_move(move):

@@ -59,6 +59,8 @@ export function theoryView(study, {html, button}) {
   if (position?.status === "queued" || position?.status === "running") engineState = "Stockfish считает позицию…";
   if (position?.status === "error" || position?.status === "busy") engineState = position.status === "busy" ?
     "Движок занят. Открой позицию ещё раз через несколько секунд." : "Движку не удалось разобрать эту позицию.";
+  if (engine?.preview) engineState = position?.status === "error" ? "Показан быстрый расчёт. Уточнить оценку не удалось." :
+    "Показан быстрый расчёт. Stockfish уточняет оценку и ищет ошибки…";
   const analysis = '<section class="theory-subsection"><h3>Варианты Stockfish</h3>' +
     (engineState ? '<p class="sub" role="status">' + engineState + '</p>' : "") +
     (engine?.candidates?.length ? '<ul class="theory-variations">' + engine.candidates.map((candidate, index) =>

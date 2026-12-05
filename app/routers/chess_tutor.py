@@ -36,6 +36,7 @@ class OpeningPosition(BaseModel):
     family: str = Field(min_length=1, max_length=180)
     moves: list[UciMove] = Field(max_length=200)
     compare: UciMove | None = None
+    poll: bool = False
 
 
 class ProfileLink(BaseModel):
@@ -176,16 +177,18 @@ async def opening_study(
 
 @router.post("/api/opening-position")
 async def opening_position(payload: OpeningPosition, user=Depends(require_user)):
-    try:
-        board = opening_theory.play_game(payload.moves)
-        if payload.compare:
-            board.parse_uci(payload.compare)
-    except ValueError as error:
-        raise HTTPException(422, "В этой позиции сделан недопустимый ход.") from error
-    opening_moves = await asyncio.to_thread(opening_theory.known_moves, payload.family, board)
-    position = {"positions": insights.position_steps(board.root(), board.move_stack), "notes": opening_theory.position_notes(board),
-                "legal": [move.uci() for move in board.legal_moves] if not board.is_game_over() else [],
-                "book": opening_moves}
+    position = {}
+    if not payload.poll:
+        try:
+            board = opening_theory.play_game(payload.moves)
+            if payload.compare:
+                board.parse_uci(payload.compare)
+        except ValueError as error:
+            raise HTTPException(422, "В этой позиции сделан недопустимый ход.") from error
+        opening_moves = await asyncio.to_thread(opening_theory.known_moves, payload.family, board)
+        position = {"positions": insights.position_steps(board.root(), board.move_stack), "notes": opening_theory.position_notes(board),
+                    "legal": [move.uci() for move in board.legal_moves] if not board.is_game_over() else [],
+                    "book": opening_moves}
     history = " ".join(payload.moves)
     compare = payload.compare or ""
     conditions = (ChessOpeningAnalysis.play == history, ChessOpeningAnalysis.compare == compare)
@@ -193,6 +196,8 @@ async def opening_position(payload: OpeningPosition, user=Depends(require_user))
         task = await session.scalar(select(ChessOpeningAnalysis).where(*conditions))
         if task is not None:
             return {**position, "status": task.analysis_state, "analysis": json.loads(task.analysis) if task.analysis else None}
+        if payload.poll:
+            return {"status": "busy", "analysis": None}
         pending = select(func.count()).select_from(ChessOpeningAnalysis).where(
             ChessOpeningAnalysis.analysis_state.in_(("queued", "running")),
         ).scalar_subquery()

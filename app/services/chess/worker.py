@@ -9,7 +9,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import httpx
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, case, or_, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import OperationalError
 
@@ -114,33 +114,47 @@ async def importer():
 
 async def next_analysis(model, ordering):
     now = utcnow()
+    available_now = available(model.analysis_state, model.lease_until, now)
     # A process loss consumes its lease attempt and eventually stops retrying.
     async with async_session() as session:
+        if await session.scalar(select(model.id).where(available_now).limit(1)) is None:
+            return None
         await session.execute(update(model).where(
             model.analysis_state == "running", model.lease_until <= now, model.attempts >= 3,
         ).values(analysis_state="error", claim=None, lease_until=None))
         await session.commit()
-    selection = and_(
-        available(model.analysis_state, model.lease_until, now), model.attempts < 3,
-    )
+    selection = and_(available_now, model.attempts < 3)
     return await claim_next(model, selection, ordering, {
         "analysis_state": "running", "attempts": model.attempts + 1,
     })
 
 
+async def analyse_opening_task(engine, task):
+    preview = task.analysis is None and not task.compare
+    result = await asyncio.wait_for(analyse_position(engine, task.play, task.compare, preview=preview), timeout=60)
+    analysis = json.dumps(result, ensure_ascii=False)
+    if result.get("preview"):
+        return {"analysis": analysis, "analysis_state": "queued", "attempts": 0}
+    return {"analysis": analysis, "analysis_state": "ready"}
+
+
 async def analyser(model, ordering):
     transport = engine = None
     interactive = model is ChessLineScore
+    opening = ChessOpeningAnalysis
+    # Show a line for the latest position before refining earlier positions.
+    opening_order = (case((and_(opening.analysis.is_(None), opening.compare == ""), 0),
+                          (opening.compare != "", 1), else_=2), opening.id.desc())
     try:
         while True:
             try:
                 task_model = model
                 task = await next_analysis(model, ordering)
                 if task is None and interactive:
-                    task_model = ChessOpeningAnalysis
-                    task = await next_analysis(task_model, (task_model.id,))
+                    task_model = opening
+                    task = await next_analysis(opening, opening_order)
                 if task is None:
-                    await asyncio.sleep(2 if interactive else 4)
+                    await asyncio.sleep(.35 if interactive else 4)
                     continue
             except OperationalError:
                 await asyncio.sleep(5)
@@ -150,13 +164,12 @@ async def analyser(model, ordering):
                     transport, engine = await asyncio.wait_for(start_engine(hash_size=32 if interactive else 64), timeout=20)
                 if task_model is ChessLineScore:
                     result = await asyncio.wait_for(score_line(engine, json.loads(task.positions)), timeout=60)
-                    payload = {"scores": json.dumps(result)}
+                    payload = {"scores": json.dumps(result), "analysis_state": "ready"}
                 elif task_model is ChessOpeningAnalysis:
-                    result = await asyncio.wait_for(analyse_position(engine, task.play, task.compare), timeout=60)
-                    payload = {"analysis": json.dumps(result, ensure_ascii=False)}
+                    payload = await analyse_opening_task(engine, task)
                 else:
                     result = await asyncio.wait_for(review_game(engine, task.pgn, task.color), timeout=8 * 60)
-                    payload = {"analysis": json.dumps(result, ensure_ascii=False)}
+                    payload = {"analysis": json.dumps(result, ensure_ascii=False), "analysis_state": "ready"}
             except Exception as error:
                 logger.warning("Chess analysis failed for %s %s (%s)", task_model.__name__, task.id, type(error).__name__)
                 if transport is not None:
@@ -170,7 +183,7 @@ async def analyser(model, ordering):
                 await asyncio.sleep(2)
                 continue
             try:
-                await update_claim(task_model, task, analysis_state="ready", claim=None, lease_until=None, **payload)
+                await update_claim(task_model, task, claim=None, lease_until=None, **payload)
             except OperationalError:
                 logger.debug("Analysis will resume after the lease expires")
     finally:

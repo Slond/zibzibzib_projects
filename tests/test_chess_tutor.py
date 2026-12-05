@@ -318,6 +318,38 @@ def test_opening_engine_compares_the_deliberately_bad_move():
     assert result["comparison"]["loss"] > 24
 
 
+def test_opening_preview_finishes_before_searching_for_mistakes():
+    from types import SimpleNamespace
+
+    from app.services.chess import opening_theory as theory
+
+    trap = theory.example_traps(theory.family_key("Caro–Kann Defense"))[0]
+    budgets = []
+
+    class Engine:
+        async def analyse(self, board, limit, *, multipv=None, root_moves=None):
+            budgets.append(limit.nodes)
+            if multipv:
+                return [{"score": chess.engine.PovScore(chess.engine.Cp(0), board.turn),
+                         "pv": [chess.Move.from_uci(trap["good"][0])]}]
+            return {"score": chess.engine.PovScore(chess.engine.Cp(0), board.turn), "pv": root_moves}
+
+    task = SimpleNamespace(play=" ".join(trap["moves"]), compare="", analysis=None)
+    engine = Engine()
+    preview = asyncio.run(worker.analyse_opening_task(engine, task))
+    assert budgets == [min(theory.BASE_NODES, theory.DEEP_NODES)]
+    assert preview["analysis_state"] == "queued" and preview["attempts"] == 0
+    analysis = json.loads(preview["analysis"])
+    assert analysis["preview"] is True
+    assert analysis["candidates"][0]["line"][0]["san"] == "e6"
+
+    task.analysis = preview["analysis"]
+    final = asyncio.run(worker.analyse_opening_task(engine, task))
+    assert budgets[1] == theory.DEEP_NODES and len(budgets) > 2
+    assert final["analysis_state"] == "ready"
+    assert "preview" not in json.loads(final["analysis"])
+
+
 def test_catalog_includes_unplayed_openings_and_selects_named_lines(tmp_path, monkeypatch):
     from app.services.chess import opening_theory as theory
 

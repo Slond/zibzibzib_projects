@@ -1,7 +1,7 @@
 import {drawBoard, updateReviewBoard} from "./board.js?v=3";
 import {dateTicks, evaluationBar, evaluationChart, marks, moveGrade, notation, stepButton} from "./review.js?v=3";
 import {archiveBounds, nextOpeningSort, openingGroups, orderedOpenings} from "./tables.js?v=3";
-import {matchingOpeningMoves, theoryView} from "./opening.js?v=4";
+import {matchingOpeningMoves, theoryView} from "./opening.js?v=6";
 import {catalogResults, openingCatalogView} from "./opening-catalog.js?v=5";
 
 const $ = id => document.getElementById(id);
@@ -74,6 +74,7 @@ const ratio = (value, total) => total ? Math.round(value / total * 100) + "%" : 
 const sum = values => Object.values(values).reduce((total, value) => total + value, 0);
 const percent = ({win = 0, draw = 0, loss = 0}) => ratio(win, win + draw + loss);
 const inOpeningCatalog = () => state.view === "openings" && state.openingMode === "catalog" && !state.theory;
+const pendingAnalysis = status => status === "queued" || status === "running";
 let openingCatalog, openingCatalogRequest, openingCatalogError;
 
 function renderHeader() {
@@ -743,18 +744,24 @@ async function goTheory(path, cursor) {
   Object.assign(study, {requestToken: token, loading: true, promotion: null});
   const active = () => state.theory === study && study.requestToken === token;
   const payload = {family: study.data.family, moves: path.slice(0, cursor)};
-  let retries = 0;
+  let position, retries = 0, checks = 0;
   render();
   async function fetchPosition() {
     if (!active()) return;
     try {
-      const position = await api("/opening-position", payload);
+      const update = await api("/opening-position", {...payload, poll: pendingAnalysis(position?.status)});
       if (!active()) return;
+      const first = !position;
+      const changed = first || position.status !== update.status || position.analysis?.preview !== update.analysis?.preview;
+      position = {...position, ...update};
       Object.assign(study, {position, engine: position.analysis, path, cursor, loading: false});
-      saveHistory();
-      render();
-      if (["queued", "running"].includes(position.status) || (position.status === "busy" && retries++ < 4)) {
-        setTimeout(fetchPosition, position.status === "busy" ? 3500 : 1800);
+      if (first) saveHistory();
+      if (changed) render();
+      if (pendingAnalysis(position.status)) {
+        const interval = position.analysis?.preview ? 1200 : Math.min(350 + checks++ * 150, 1000);
+        setTimeout(fetchPosition, interval);
+      } else if (position.status === "busy" && retries++ < 4) {
+        setTimeout(fetchPosition, 1200);
       }
     } catch (error) {
       if (active()) {
@@ -808,18 +815,19 @@ async function tryTheoryMove(uci) {
 
 function compareTheory(study, trap) {
   const active = () => state.theory === study && study.trap === trap;
-  let retries = 0;
+  let status, retries = 0;
   const payload = {family: study.data.family, moves: trap.moves, compare: trap.bad};
   async function check() {
     if (!active()) return;
     try {
-      const data = await api("/opening-position", payload);
+      const data = await api("/opening-position", {...payload, poll: pendingAnalysis(status)});
       if (!active()) return;
+      status = data.status;
       if (data.analysis?.comparison) {
         study.comparison = {...data.analysis.comparison, best: data.analysis.score,
           alternative: data.analysis.candidates[0]?.line.map(move => move.uci)};
-      } else if (["queued", "running"].includes(data.status) || (data.status === "busy" && retries++ < 4)) {
-        setTimeout(check, 2000);
+      } else if (pendingAnalysis(status) || (status === "busy" && retries++ < 4)) {
+        setTimeout(check, status === "busy" ? 1200 : 650);
         return;
       } else {
         study.compareError = "Оценка альтернативы пока недоступна.";
