@@ -29,7 +29,7 @@ function showBadge(host, orientation, square, symbol) {
   host.append(badge);
 }
 
-export function drawBoard(host, fen, {orientation = "white", highlight = "", arrow = "", badge, hint, playable, move} = {}) {
+export function drawBoard(host, fen, {orientation = "white", highlight = "", arrow = "", warningArrow = "", badge, hint, playable, move} = {}) {
   const squares = squareNames(fen);
   if (orientation === "black") squares.reverse();
   const keyboardBoard = document.createElement("div");
@@ -69,18 +69,20 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
     keyboardBoard.append(cell);
   }
   host.replaceChildren(keyboardBoard);
-  if (arrow) {
+  for (const [uci, kind] of [[warningArrow, "danger"], [arrow, "success"]]) {
+    if (!uci) continue;
     const coords = square => {
       const i = squares.findIndex(item => item.name === square);
       return [i % 8 + .5, Math.floor(i / 8) + .5];
     };
-    const [x1, y1] = coords(arrow.slice(0, 2));
-    const [x2, y2] = coords(arrow.slice(2, 4));
-    keyboardBoard.insertAdjacentHTML("beforeend", '<svg class="board-arrow" viewBox="0 0 8 8" aria-hidden="true">' +
-      '<defs><marker id="fallback-arrow-tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto">' +
+    const [x1, y1] = coords(uci.slice(0, 2));
+    const [x2, y2] = coords(uci.slice(2, 4));
+    const tipId = "fallback-arrow-tip-" + kind;
+    keyboardBoard.insertAdjacentHTML("beforeend", '<svg class="board-arrow board-arrow-' + kind + '" viewBox="0 0 8 8" aria-hidden="true">' +
+      '<defs><marker id="' + tipId + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto">' +
       '<path d="M 0 0 L 10 5 L 0 10 Z" fill="currentColor"/></marker></defs>' +
       '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
-      '" stroke="currentColor" stroke-width=".16" marker-end="url(#fallback-arrow-tip)"/></svg>');
+      '" stroke="currentColor" stroke-width=".16" marker-end="url(#' + tipId + ')"/></svg>');
   }
   showBadge(host, orientation, highlight?.slice(2, 4), badge);
   if (!cmLoad) return;
@@ -102,7 +104,7 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
           pieces: {file: "pieces/standard.svg", tileSize: 40}},
         extensions: [{class: Markers}, {class: Arrows}]
       });
-      host.showMove = (uci, arrow, badge) => {
+      host.showMove = (uci, arrow, badge, warningArrow) => {
         board.removeMarkers();
         board.removeArrows();
         showBadge(host, orientation, uci?.slice(2, 4), badge);
@@ -111,9 +113,10 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
           board.addMarker({...MARKER_TYPE.square, class: "move-to"}, uci.slice(2, 4));
         }
         if (hint) board.addMarker({...MARKER_TYPE.square, class: "hint-square"}, hint);
+        if (warningArrow) board.addArrow(ARROW_TYPE.danger, warningArrow.slice(0, 2), warningArrow.slice(2, 4));
         if (arrow) board.addArrow(ARROW_TYPE.success, arrow.slice(0, 2), arrow.slice(2, 4));
       };
-      host.showMove(highlight, arrow, badge);
+      host.showMove(highlight, arrow, badge, warningArrow);
       host.dataset.fen = fen;
       host.dataset.orientation = orientation;
       if (playable) {
@@ -138,7 +141,7 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
 
 export function updateReviewBoard(host, fen, options) {
   if (!host?.chessboard || host.dataset.orientation !== options.orientation) return false;
-  host.showMove(options.highlight, options.arrow, options.badge);
+  host.showMove(options.highlight, options.arrow, options.badge, options.warningArrow);
   if (host.dataset.fen !== fen) {
     host.dataset.fen = fen;
     host.chessboard.setPosition(fen, !window.ChessPieces.reducedMotion());

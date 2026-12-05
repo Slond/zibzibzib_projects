@@ -240,6 +240,7 @@ dialog label{display:block;font-weight:660;font-size:14px;margin:18px 0 6px}
 .cm-chessboard .markers .marker.hint-square{fill:none;stroke:#315e9f;stroke-width:2px}
 .tile-square.hint-square{box-shadow:inset 0 0 0 3px #315e9f}
 .tile-board .board-arrow{position:absolute;inset:0;width:100%;height:100%;color:#4c802d;opacity:.84;pointer-events:none}
+.tile-board .board-arrow-danger{color:#d33f48}
 @media(max-width:520px){.board-with-eval{grid-template-columns:21px minmax(0,1fr);gap:5px}}
 @media(prefers-reduced-motion:reduce){.position-eval-white{transition:none}}
 

@@ -1,4 +1,4 @@
-import {drawBoard, updateReviewBoard} from "./board.js?v=3";
+import {drawBoard, updateReviewBoard} from "./board.js?v=7";
 import {dateTicks, evaluationBar, evaluationChart, marks, moveGrade, notation, stepButton} from "./review.js?v=3";
 import {archiveBounds, nextOpeningSort, openingGroups, orderedOpenings} from "./tables.js?v=3";
 import {matchingOpeningMoves, theoryView} from "./opening.js?v=6";
@@ -463,9 +463,13 @@ function render() {
     container.innerHTML = theoryView(study, {html, button});
     const entry = study.position?.positions.at(-1);
     const host = $("board");
-    const arrow = study.trap && study.cursor === study.trap.moves.length &&
+    const best = study.engine?.candidates?.[0]?.line?.[0]?.uci;
+    const legal = study.position?.legal ?? [];
+    const arrow = legal.includes(best) ? best : "";
+    const bad = study.trap && study.cursor === study.trap.moves.length &&
       study.trap.moves.every((uci, i) => study.path[i] === uci) ? study.trap.bad : "";
-    const options = {orientation: study.orientation, highlight: entry?.uci, arrow,
+    const warningArrow = bad !== arrow && legal.includes(bad) ? bad : "";
+    const options = {orientation: study.orientation, highlight: entry?.uci, arrow, warningArrow,
       playable: square => !state.theory?.loading && state.theory?.position?.legal.some(uci => uci.startsWith(square)),
       move: (from, to) => tryTheoryMove(from + to).catch(error => alertMessage(error.message)),
     };
