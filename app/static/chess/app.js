@@ -1,6 +1,7 @@
 import {drawBoard, updateReviewBoard} from "./board.js?v=3";
 import {dateTicks, evaluationBar, evaluationChart, marks, moveGrade, notation, stepButton} from "./review.js?v=3";
 import {archiveBounds, nextOpeningSort, openingGroups, orderedOpenings} from "./tables.js?v=3";
+import {matchingOpeningMoves, theoryView} from "./opening.js?v=4";
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -26,7 +27,7 @@ const state = {
   variation: null, variationStep: -1, reviewPly: null, exercise: null, lesson: null, generation: 0, poll: null,
   ratingSpeed: "", openingSort: {key: "total", direction: -1}, expandedOpenings: [],
   openingFamily: null, dateFrom: "", dateTo: "", min_moves: "", max_moves: "", gameOrder: "date-desc",
-  dateFilter: false, lines: [], branchChoice: null, syncing: false,
+  dateFilter: false, lines: [], branchChoice: null, theory: null, syncing: false,
 };
 
 async function api(path, payload) {
@@ -76,7 +77,7 @@ function renderHeader() {
   $("intro").innerHTML = "<h1>" + title + '</h1><p class="intro-sub">' + description + "</p>";
   $("nav").innerHTML = navigation.map(([key, name]) => '<button type="button" class="nav-button" data-action="nav" data-value="' +
     key + '"' + (key === state.view ? ' aria-current="page"' : "") + ">" + name + "</button>").join("");
-  $("filters").innerHTML = state.profileId && !state.game && !state.exercise ?
+  $("filters").innerHTML = state.profileId && !state.game && !state.exercise && !state.theory ?
     '<div class="periods" aria-label="Период">' + periods.map(([key, label]) =>
       '<button class="tab" type="button" aria-pressed="' + (state.period === key && !(state.view === "games" && (state.dateFrom || state.dateTo))) + '" data-action="period" data-value="' + key + '">' + label + "</button>"
     ).join("") + "</div>" + select("speed", "Контроль времени", [["all", "Все контроли"], ...Object.entries(modes)], state.speed) : "";
@@ -208,9 +209,11 @@ function openingView() {
       (expanded ? "▾" : "▸") + '</span><strong>' + html(row.name) + '</strong></button>';
     const variants = expanded ? orderedOpenings(row.variants, state.openingSort).map(item =>
       '<tr class="opening-variant"><td>' + html(item.name) + ' <small>' + html(item.eco) + "</small></td>" + numbers(item) +
-      '<td>' + button("Партии", "opening", item.index, "button text") + "</td></tr>").join("") : "";
+      '<td class="opening-actions">' + button("Разобрать", "theory-variant", item.index, "button outline") +
+      button("Партии", "opening", item.index, "button text") + "</td></tr>").join("") : "";
     return "<tr><td>" + disclosure + "</td>" + numbers(row) +
-      "<td>" + button("Партии", "opening-family", row.name, "button text") + "</td></tr>" + variants;
+      '<td class="opening-actions">' + button("Разобрать", "theory-family", row.name, "button outline") +
+      button("Партии", "opening-family", row.name, "button text") + "</td></tr>" + variants;
   }).join("");
   return '<section class="panel">' + heading("Результаты по дебютам", "Победы считаются от партий с известным результатом.") +
     '<div class="toolbar">' + colorFilter() + "</div>" + (rows.length ?
@@ -324,6 +327,7 @@ function reviewView() {
     '<div class="layout-review"><div class="review-board-column">' + boardColumn() +
     '<div class="review-links"><a class="button text" href="' + html(game.url) + '" target="_blank" rel="noopener noreferrer">На платформе</a>' +
     '<a class="button text" href="/chess/api/games/' + game.id + '/pgn">Скачать PGN</a>' +
+    (game.variant === "standard" && game.opening_family !== "Не определён" ? button("Разобрать дебют", "theory-game", "", "button text") : "") +
     (positions.length ? button("Развернуть доску", "rotate", "", "button text") : "") +
     '</div></div><div class="review-sidebar">' +
     (obs ? '<div class="review-comment"><div><strong>' + html(obs.san) + '</strong> ' + moveGrade(obs.grade) + " " + html(marks[obs.grade]?.[1] ?? grades[obs.grade]) + '</div>' +
@@ -403,13 +407,34 @@ function render() {
   const oldScroll = container.querySelector(".notation-scroll");
   const explanationOpen = container.querySelector(".review-comment details")?.open;
   const oldScrollTop = oldScroll?.scrollTop ?? 0;
-  const keepBoard = state.game && oldBoard?.dataset.game === String(state.game.id) &&
+  const gameBoard = state.game && oldBoard?.dataset.game === String(state.game.id) &&
     oldBoard.chessboard && oldBoard.dataset.orientation === state.orientation;
+  const theoryBoard = state.theory && oldBoard?.dataset.theory === "true" &&
+    oldBoard.chessboard && oldBoard.dataset.orientation === state.theory.orientation;
+  const keepBoard = gameBoard || theoryBoard;
   if (!keepBoard) oldBoard?.chessboard?.destroy();
   if (!state.profileId) {
     container.innerHTML = '<section class="panel">' + heading("Подключи шахматный профиль") +
       '<p class="sub">Понадобится ссылка на открытый профиль Chess.com или Lichess.</p><div class="toolbar">' +
       button("Подключить профиль", "profile", "", "button") + "</div></section>";
+  } else if (state.theory) {
+    const study = state.theory;
+    container.innerHTML = theoryView(study, {html, button});
+    const entry = study.position?.positions.at(-1);
+    const host = $("board");
+    const arrow = study.trap && study.cursor === study.trap.moves.length &&
+      study.trap.moves.every((uci, i) => study.path[i] === uci) ? study.trap.bad : "";
+    const options = {orientation: study.orientation, highlight: entry?.uci, arrow,
+      playable: square => !state.theory?.loading && state.theory?.position?.legal.some(uci => uci.startsWith(square)),
+      move: (from, to) => tryTheoryMove(from + to).catch(error => alertMessage(error.message)),
+    };
+    if (entry && theoryBoard) {
+      host.replaceWith(oldBoard);
+      updateReviewBoard(oldBoard, entry.fen, options);
+    } else if (entry) {
+      host.dataset.theory = "true";
+      drawBoard(host, entry.fen, options);
+    }
   } else if (state.exercise) {
     container.innerHTML = exerciseView();
     const e = state.exercise;
@@ -500,7 +525,7 @@ async function refresh({poll = false} = {}) {
     else if (state.view === "plan" && !state.exercise) state.plan = detail;
     const replace = state.profiles.findIndex(profile => profile.id === data.profile.id);
     if (replace >= 0) state.profiles[replace] = data.profile;
-    if (poll && (state.exercise || state.variation || state.branchChoice || document.activeElement?.matches("select, input") || $("profile-dialog").open)) renderProfile();
+    if (poll && (state.theory || state.exercise || state.variation || state.branchChoice || document.activeElement?.matches("select, input") || $("profile-dialog").open)) renderProfile();
     else render();
     if (["queued", "running"].includes(data.profile.sync_state) || data.summary.pending || ["queued", "running"].includes(state.game?.analysis_state)) {
       state.poll = setTimeout(() => refresh({poll: true}), 8000);
@@ -522,7 +547,10 @@ function snapshot(depth) {
     chess: true, depth, filters: Object.fromEntries(filters.map(key => [key, state[key]])),
     game: state.game?.id, step: state.step, reviewPly: state.reviewPly, orientation: state.orientation,
     example: state.exercise?.key, solved: Boolean(state.exercise?.solved), revealed: Boolean(state.exercise?.revealed),
-    exerciseCursor: state.exercise?.cursor, scroll: window.scrollY
+    exerciseCursor: state.exercise?.cursor, theory: state.theory && {
+      request: state.theory.request, path: state.theory.path, cursor: state.theory.cursor, orientation: state.theory.orientation,
+      current: state.theory.current,
+    }, scroll: window.scrollY
   };
 }
 
@@ -535,13 +563,13 @@ function saveHistory(push = false) {
     current.depth = depth + 1;
     current.scroll = 0;
   }
-  const section = state.game ? "game-" + state.game.id : state.exercise ? "exercise" : state.view;
+  const section = state.game ? "game-" + state.game.id : state.exercise ? "exercise" : state.theory ? "theory" : state.view;
   const hash = section === "overview" ? "" : "#" + section;
   history[push ? "pushState" : "replaceState"](current, "", location.pathname + (state.game ? "?game=" + state.game.id : "") + hash);
 }
 
 async function arriveAt(view, push = true) {
-  Object.assign(state, {view, game: null, exercise: null, variation: null, reviewPly: null,
+  Object.assign(state, {view, game: null, exercise: null, theory: null, variation: null, reviewPly: null,
     opening: null, eco: null, openingFamily: null, offset: 0, lines: [], branchChoice: null});
   if (push) saveHistory(true);
   render();
@@ -563,7 +591,7 @@ async function syncProfile() {
 }
 
 async function choose(id, {push = false, sync = true} = {}) {
-  Object.assign(state, {profileId: id, data: null, plan: null, games: null, game: null, exercise: null,
+  Object.assign(state, {profileId: id, data: null, plan: null, games: null, game: null, exercise: null, theory: null,
     variation: null, reviewPly: null, offset: 0, opening: null, eco: null, color: "all", result: "all", brilliant: "false",
     lesson: null, view: "overview", ratingSpeed: "", openingFamily: null, expandedOpenings: [], lines: [], branchChoice: null,
     dateFrom: "", dateTo: "", min_moves: "", max_moves: "", gameOrder: "date-desc", dateFilter: false});
@@ -583,7 +611,7 @@ async function openGame(id, {step = 0, reviewPly = null, orientation, push = tru
   if (game.profile_id && game.profile_id !== state.profileId) {
     Object.assign(state, {profileId: game.profile_id, data: null, plan: null, games: null});
   }
-  Object.assign(state, {game, exercise: null, orientation: orientation ?? game.color, variation: null, reviewPly, view: "games",
+  Object.assign(state, {game, exercise: null, theory: null, orientation: orientation ?? game.color, variation: null, reviewPly, view: "games",
     lines: [], branchChoice: null,
     step: Math.max(0, Math.min(step, game.positions.length - 1))});
   if (push) saveHistory(true);
@@ -604,6 +632,7 @@ async function openExample(value, exercise, {push = true, solved = false, reveal
   if (!evidence) throw new Error("Эта позиция больше недоступна.");
   const root = evidence.step ?? (kind === "allowed" ? Number(ply) : Number(ply) - 1);
   const cursor = Math.max(-root, Math.min(exerciseCursor ?? (solved ? 1 : 0), solved ? evidence.line.length : 0));
+  state.theory = null;
   state.exercise = {key: value, game_id: game.id, ply: Number(ply), kind, fen: evidence.fen, line: evidence.line, solved, revealed,
     root, cursor, positions: game.positions, gameScores: game.analysis?.scores};
   state.game = null;
@@ -620,12 +649,152 @@ async function restore(saved) {
   const changed = saved.filters.profileId !== state.profileId;
   clearTimeout(state.poll);
   ++state.generation;
-  Object.assign(state, saved.filters, {game: null, exercise: null, variation: null, reviewPly: null});
+  Object.assign(state, saved.filters, {game: null, exercise: null, theory: null, variation: null, reviewPly: null});
   if (changed) Object.assign(state, {data: null, games: null, plan: null});
-  if (saved.game) await openGame(saved.game, {...saved, push: false});
+  if (saved.theory) await openTheory(saved.theory.request, {...saved.theory, push: false});
+  else if (saved.game) await openGame(saved.game, {...saved, push: false});
   else if (saved.example) await openExample(saved.example, true, {...saved, push: false});
   else await refresh();
   window.scrollTo(0, saved.scroll ?? 0);
+}
+
+async function openTheory(request, {path, cursor, current, orientation, push = true} = {}) {
+  clearTimeout(state.poll);
+  const generation = ++state.generation;
+  const query = new URLSearchParams({family: request.family, period: state.period, speed: state.speed, color: request.color ?? state.color});
+  if (request.variation) query.set("variation", request.variation);
+  if (request.eco) query.set("eco", request.eco);
+  const data = await api("/profiles/" + state.profileId + "/opening-study?" + query);
+  if (generation !== state.generation) return;
+  const chosen = current === undefined ? data.selected : current;
+  const line = path ?? data.lines[chosen]?.moves ?? [];
+  const study = {request, data, path: line, cursor: 0, current: chosen,
+    orientation: orientation ?? request.orientation ?? (state.color === "black" ? "black" : "white")};
+  Object.assign(state, {theory: study, view: "openings", game: null, exercise: null, variation: null, branchChoice: null});
+  saveHistory(push);
+  render();
+  if (push) window.scrollTo(0, 0);
+  await goTheory(line, cursor ?? line.length);
+}
+
+async function goTheory(path, cursor) {
+  const study = state.theory;
+  if (!study) return;
+  const token = Symbol();
+  Object.assign(study, {requestToken: token, loading: true, promotion: null});
+  const active = () => state.theory === study && study.requestToken === token;
+  const payload = {family: study.data.family, moves: path.slice(0, cursor)};
+  let retries = 0;
+  render();
+  async function fetchPosition() {
+    if (!active()) return;
+    try {
+      const position = await api("/opening-position", payload);
+      if (!active()) return;
+      Object.assign(study, {position, engine: position.analysis, path, cursor, loading: false});
+      saveHistory();
+      render();
+      if (["queued", "running"].includes(position.status) || (position.status === "busy" && retries++ < 4)) {
+        setTimeout(fetchPosition, position.status === "busy" ? 3500 : 1800);
+      }
+    } catch (error) {
+      if (active()) {
+        study.loading = false;
+        alertMessage(error.message);
+        render();
+      }
+    }
+  }
+  return fetchPosition();
+}
+
+function navigateTheory(direction) {
+  const study = state.theory;
+  if (!study || study.loading) return;
+  const cursor = {first: 0, previous: study.cursor - 1, next: study.cursor + 1, last: study.path.length}[direction];
+  if (cursor !== study.cursor && cursor >= 0 && cursor <= study.path.length) return goTheory(study.path, cursor);
+}
+
+function chooseTheoryLine(index) {
+  const study = state.theory;
+  const line = study?.data.lines[index];
+  if (!line) return;
+  Object.assign(study, {current: index, trap: null, comparison: null, compareError: null, comparing: false});
+  return goTheory(line.moves, line.moves.length);
+}
+
+function followTheory(moves, cursor = 1) {
+  const study = state.theory;
+  const start = study.path.slice(0, study.cursor);
+  const path = [...start, ...moves];
+  const next = study.data.lines.findIndex(line => line.moves.length === start.length + cursor &&
+    line.moves.every((move, i) => path[i] === move));
+  if (next >= 0) study.current = next;
+  else if (!study.data.lines[study.current]?.moves.every((move, i) => i >= path.length || path[i] === move)) study.current = null;
+  return goTheory(path, start.length + cursor);
+}
+
+async function tryTheoryMove(uci) {
+  const study = state.theory;
+  if (!study || !study.position || study.loading) return;
+  const legal = study.position.legal;
+  if (legal.includes(uci)) return followTheory([uci]);
+  if (uci.length === 4 && legal.some(move => move.length === 5 && move.startsWith(uci))) {
+    study.promotion = uci;
+    render();
+  } else {
+    alertMessage("Этот ход невозможен в текущей позиции.");
+  }
+}
+
+function compareTheory(study, trap) {
+  const active = () => state.theory === study && study.trap === trap;
+  let retries = 0;
+  const payload = {family: study.data.family, moves: trap.moves, compare: trap.bad};
+  async function check() {
+    if (!active()) return;
+    try {
+      const data = await api("/opening-position", payload);
+      if (!active()) return;
+      if (data.analysis?.comparison) {
+        study.comparison = {...data.analysis.comparison, best: data.analysis.score,
+          alternative: data.analysis.candidates[0]?.line.map(move => move.uci)};
+      } else if (["queued", "running"].includes(data.status) || (data.status === "busy" && retries++ < 4)) {
+        setTimeout(check, 2000);
+        return;
+      } else {
+        study.compareError = "Оценка альтернативы пока недоступна.";
+      }
+    } catch {
+      if (!active()) return;
+      study.compareError = "Не удалось получить оценки Stockfish.";
+    }
+    study.comparing = false;
+    render();
+  }
+  check();
+}
+
+function selectTheoryTrap(value) {
+  const study = state.theory;
+  let trap;
+  let comparison = null;
+  if (value.startsWith("engine:")) {
+    const item = study.engine?.mistakes[Number(value.slice(7))];
+    if (!item) return;
+    const alternative = study.engine.candidates[0]?.line.map(move => move.uci) ?? [];
+    trap = {...item, title: "В этой позиции", source: "engine", moves: study.path.slice(0, study.cursor),
+      reply: item.line.map(move => move.uci), good: alternative};
+    comparison = {best: study.engine.score, score: item.score, loss: item.loss, alternative};
+  } else {
+    const item = study.data.mistakes[Number(value)];
+    if (item) trap = {...item};
+  }
+  if (!trap) return;
+  Object.assign(study, {trap, current: null, comparison, comparing: !comparison, compareError: null});
+  if (!comparison) compareTheory(study, trap);
+  $("content").scrollIntoView?.({block: "start"});
+  return goTheory([...trap.moves, ...trap.reply], trap.moves.length);
 }
 
 function selectStep(step) {
@@ -820,6 +989,44 @@ const actions = {
     saveHistory(true);
     await refresh();
   },
+  "theory-family": family => openTheory({family}),
+  "theory-variant": index => {
+    const row = state.data.openings[Number(index)];
+    return openTheory({family: row.family ?? row.name, variation: row.name, eco: row.eco});
+  },
+  "theory-game": () => {
+    const game = state.game;
+    const played = state.step > 0 && state.step <= 24 ? game.positions.slice(1, state.step + 1).map(move => move.uci) : undefined;
+    return openTheory({family: game.opening_family, variation: game.opening, eco: game.eco, orientation: game.color}, {path: played});
+  },
+  "theory-step": cursor => goTheory(state.theory.path, Number(cursor)),
+  "theory-rotate": () => {
+    const current = state.theory;
+    current.orientation = current.orientation === "black" ? "white" : "black";
+    saveHistory();
+    render();
+  },
+  "theory-book": value => {
+    const study = state.theory;
+    const option = matchingOpeningMoves(study).find(move => move.uci === value);
+    if (option?.index !== undefined) {
+      study.current = option.index;
+      return goTheory(study.data.lines[option.index].moves, study.cursor + 1);
+    }
+    return tryTheoryMove(value);
+  },
+  "theory-engine": index => {
+    const branch = state.theory.engine?.candidates[Number(index)];
+    if (branch) return followTheory(branch.line.map(move => move.uci));
+  },
+  "theory-promote": piece => tryTheoryMove(state.theory.promotion + piece),
+  "theory-errors": () => $("theory-mistakes").scrollIntoView({block: "start"}),
+  "theory-trap": selectTheoryTrap,
+  "theory-trap-line": kind => {
+    const {trap, comparison} = state.theory;
+    const moves = kind === "good" ? (trap.good?.length ? trap.good : comparison?.alternative ?? []) : trap.reply;
+    return goTheory([...trap.moves, ...moves], trap.moves.length + (kind === "root" ? 0 : 1));
+  },
   "opening-family": async family => {
     Object.assign(state, {view: "games", opening: null, eco: null, openingFamily: family, offset: 0});
     saveHistory(true);
@@ -852,12 +1059,12 @@ const actions = {
   page: async value => { state.offset = Math.max(0, state.offset + Number(value)); saveHistory(); await refresh(); },
   game: id => openGame(Number(id)),
   step: value => selectStep(Number(value)),
-  "review-nav": navigateReview,
+  "review-nav": direction => state.theory ? navigateTheory(direction) : navigateReview(direction),
   rotate: () => { state.orientation = state.orientation === "white" ? "black" : "white"; saveHistory(); render(); },
   retry: async id => { await api("/games/" + id + "/retry", {}); await openGame(Number(id), {step: state.step, push: false}); },
   back: () => {
     if (history.state?.depth > 0) return history.back();
-    return arriveAt(state.exercise ? "plan" : "games", false).then(() => saveHistory());
+    return arriveAt(state.theory ? "openings" : state.exercise ? "plan" : "games", false).then(() => saveHistory());
   },
   lesson: value => { state.lesson = value; saveHistory(); render(); },
   example: value => openExample(value, false),
@@ -906,6 +1113,10 @@ document.addEventListener("click", async event => {
 });
 
 document.addEventListener("change", event => {
+  if (event.target.dataset.theoryLine !== undefined && event.target.value !== "") {
+    chooseTheoryLine(Number(event.target.value)).catch(error => alertMessage(error.message));
+    return;
+  }
   const filter = event.target.dataset.filter;
   if (!filter) return;
   if (event.target.validity && !event.target.validity.valid) return event.target.reportValidity();
@@ -952,7 +1163,7 @@ window.addEventListener("pageshow", event => {
   if (event.persisted) syncProfile().catch(error => alertMessage(error.message));
 });
 document.addEventListener("keydown", event => {
-  if ((!state.game && !state.exercise) || $("profile-dialog").open || event.altKey || event.metaKey || event.ctrlKey ||
+  if ((!state.game && !state.exercise && !state.theory) || $("profile-dialog").open || event.altKey || event.metaKey || event.ctrlKey ||
       event.target.closest?.("input, select, textarea, [contenteditable]")) return;
   if (state.branchChoice && ["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(event.key)) {
     if (event.key === "Enter" && event.target.closest?.("button")) return;
@@ -967,7 +1178,8 @@ document.addEventListener("keydown", event => {
   const direction = {ArrowLeft: "previous", ArrowRight: "next"}[event.key];
   if (direction) {
     event.preventDefault();
-    navigateReview(direction);
+    if (state.theory) navigateTheory(direction);
+    else navigateReview(direction);
   }
 });
 document.addEventListener("pointerover", event => {

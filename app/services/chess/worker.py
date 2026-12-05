@@ -17,7 +17,8 @@ from app.database import async_session, utcnow
 
 from .analysis import ENGINE, review_game, score_line, start_engine
 from .archive import ImportErrorMessage, RateLimited, games_from_api, normalize
-from .models import ChessGame, ChessLineScore, ChessProfile
+from .models import ChessGame, ChessLineScore, ChessOpeningAnalysis, ChessProfile
+from .opening_theory import analyse_position, import_catalog
 
 logger = logging.getLogger(__name__)
 LEASE = timedelta(minutes=10)
@@ -129,51 +130,47 @@ async def next_analysis(model, ordering):
 
 async def analyser(model, ordering):
     transport = engine = None
-    line_queue = model is ChessLineScore
+    interactive = model is ChessLineScore
     try:
         while True:
             try:
-                if engine is None:
-                    if line_queue:
-                        async with async_session() as session:
-                            pending = await session.scalar(select(model.id).where(
-                                available(model.analysis_state, model.lease_until, utcnow()),
-                            ).limit(1))
-                        if pending is None:
-                            await asyncio.sleep(2)
-                            continue
-                    transport, engine = await asyncio.wait_for(start_engine(hash_size=32 if line_queue else 64), timeout=20)
+                task_model = model
                 task = await next_analysis(model, ordering)
+                if task is None and interactive:
+                    task_model = ChessOpeningAnalysis
+                    task = await next_analysis(task_model, (task_model.id,))
+                if task is None:
+                    await asyncio.sleep(2 if interactive else 4)
+                    continue
             except OperationalError:
                 await asyncio.sleep(5)
                 continue
-            except Exception as error:
-                logger.warning("Stockfish initialization failed (%s)", type(error).__name__)
-                await asyncio.sleep(20)
-                continue
-            if not task:
-                await asyncio.sleep(2 if line_queue else 4)
-                continue
             try:
-                if line_queue:
+                if engine is None:
+                    transport, engine = await asyncio.wait_for(start_engine(hash_size=32 if interactive else 64), timeout=20)
+                if task_model is ChessLineScore:
                     result = await asyncio.wait_for(score_line(engine, json.loads(task.positions)), timeout=60)
                     payload = {"scores": json.dumps(result)}
+                elif task_model is ChessOpeningAnalysis:
+                    result = await asyncio.wait_for(analyse_position(engine, task.play, task.compare), timeout=60)
+                    payload = {"analysis": json.dumps(result, ensure_ascii=False)}
                 else:
                     result = await asyncio.wait_for(review_game(engine, task.pgn, task.color), timeout=8 * 60)
                     payload = {"analysis": json.dumps(result, ensure_ascii=False)}
             except Exception as error:
-                logger.warning("Chess analysis failed for %s %s (%s)", model.__name__, task.id, type(error).__name__)
-                transport.close()
+                logger.warning("Chess analysis failed for %s %s (%s)", task_model.__name__, task.id, type(error).__name__)
+                if transport is not None:
+                    transport.close()
                 transport = engine = None
                 try:
-                    await update_claim(model, task, analysis_state="error" if task.attempts >= 3 else "queued",
+                    await update_claim(task_model, task, analysis_state="error" if task.attempts >= 3 else "queued",
                                        claim=None, lease_until=None)
                 except OperationalError:
                     logger.debug("Analysis retry will resume after the lease expires")
                 await asyncio.sleep(2)
                 continue
             try:
-                await update_claim(model, task, analysis_state="ready", claim=None, lease_until=None, **payload)
+                await update_claim(task_model, task, analysis_state="ready", claim=None, lease_until=None, **payload)
             except OperationalError:
                 logger.debug("Analysis will resume after the lease expires")
     finally:
@@ -184,10 +181,10 @@ async def analyser(model, ordering):
 async def main():
     if not shutil.which(ENGINE):
         logger.warning("Stockfish is unavailable; import remains active and games stay queued")
-        await importer()
+        await asyncio.gather(importer(), import_catalog())
     else:
         await asyncio.gather(
-            importer(),
+            importer(), import_catalog(),
             analyser(ChessGame, (ChessGame.played_at.desc(), ChessGame.id.desc())),
             analyser(ChessLineScore, (ChessLineScore.id,)),
         )

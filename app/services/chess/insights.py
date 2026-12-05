@@ -222,15 +222,17 @@ async def plan(session, where):
     return sorted(aggregates.values(), key=lambda item: (-item["loss"], -item["games"], item["key"]))
 
 
-def positions(pgn):
-    game = read_pgn(pgn)
-    if not game:
-        return []
-    board = game.board()
+def position_steps(board, moves):
+    board = board.copy()
     result = [{"fen": board.fen(), "san": None, "uci": None, "turn": board.turn, "number": board.fullmove_number}]
-    for move in game.mainline_moves():
+    for move in moves:
         san = board.san(move)
         turn, number = board.turn, board.fullmove_number
         board.push(move)
         result.append({"fen": board.fen(), "san": san, "uci": move.uci(), "turn": turn, "number": number})
     return result
+
+
+def positions(pgn):
+    game = read_pgn(pgn)
+    return position_steps(game.board(), game.mainline_moves()) if game else []

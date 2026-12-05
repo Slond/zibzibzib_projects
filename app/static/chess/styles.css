@@ -242,3 +242,31 @@ dialog label{display:block;font-weight:660;font-size:14px;margin:18px 0 6px}
 .tile-board .board-arrow{position:absolute;inset:0;width:100%;height:100%;color:#4c802d;opacity:.84;pointer-events:none}
 @media(max-width:520px){.board-with-eval{grid-template-columns:21px minmax(0,1fr);gap:5px}}
 @media(prefers-reduced-motion:reduce){.position-eval-white{transition:none}}
+
+.opening-actions{white-space:nowrap}
+.opening-actions .button{margin-inline-end:6px}
+.theory-panel .layout-review{grid-template-columns:minmax(0,1fr) minmax(300px,.85fr);gap:24px}
+.theory-panel .board-spot{max-width:610px}
+.theory-board-status,.theory-choices{display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px}
+.theory-board-status{justify-content:space-between;color:var(--muted);font-size:13px;margin-top:5px}
+.theory-history{display:flex;flex-wrap:wrap;gap:4px;max-height:115px;overflow:auto;margin-block:7px 10px}
+.theory-history .chip[aria-current=step]{background:var(--green-dark);color:white}
+.theory-sidebar{display:flex;flex-direction:column;gap:13px;min-width:0}
+.theory-select{display:grid;gap:4px;font-size:13px;font-weight:650}
+.theory-select select{max-width:100%;min-width:0}
+.theory-annotation,.theory-trap{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:11px 13px}
+.theory-annotation p,.theory-trap p,.theory-example p{margin:5px 0}
+.theory-san{font-variant-numeric:tabular-nums;color:var(--green-dark);font-weight:650}
+.theory-notes{padding-inline-start:19px;color:var(--muted);font-size:13px;margin:0}
+.theory-subsection h3,.theory-example h3{margin:0 0 6px;font-size:15px}
+.theory-variations{list-style:none;margin:0;padding:0}
+.theory-variations li{display:flex;align-items:center;gap:8px;margin-block:4px;padding:4px 7px;background:#f4f5ed;border-radius:6px}
+.theory-line{flex:1;border:0;background:transparent;text-align:left;color:var(--ink);font-size:13px;padding:3px}
+.theory-line:hover{text-decoration:underline;color:var(--green)}
+.theory-score{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:750}
+.theory-compare{font-size:13px;color:var(--muted)}
+.theory-mistakes{margin-top:16px}
+.theory-examples{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:10px;margin-top:12px}
+.theory-example{border:1px solid var(--line);border-radius:9px;padding:11px 13px}
+.theory-example small{color:var(--muted)}
+@media(max-width:740px){.theory-panel .layout-review{grid-template-columns:minmax(0,1fr);gap:14px}}

@@ -65,3 +65,17 @@ class ChessLineScore(Base):
     claim = Column(String(32))
     lease_until = Column(DateTime)
     attempts = Column(Integer, nullable=False, default=0)
+
+
+class ChessOpeningAnalysis(Base):
+    __tablename__ = "chess_opening_analysis"
+    __table_args__ = (UniqueConstraint("play", "compare"),)
+
+    id = Column(Integer, primary_key=True)
+    play = Column(Text, nullable=False)
+    compare = Column(String(5), nullable=False)
+    analysis_state = Column(String(12), nullable=False, default="queued", index=True)
+    claim = Column(String(32))
+    lease_until = Column(DateTime)
+    attempts = Column(Integer, nullable=False, default=0)
+    analysis = Column(Text)

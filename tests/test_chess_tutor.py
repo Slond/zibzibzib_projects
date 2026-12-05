@@ -271,3 +271,48 @@ def test_opening_family_and_capture_perspective():
     assert "соперник играет Rxe2 и забирает слона на e2" in evidence_text(fact)
     assert "ты не можешь" in evidence_text(fact)
     assert "забирает слона соперника" in evidence_text({**fact, "kind": "missed"})
+
+
+def test_opening_lessons_and_mating_traps_are_legal():
+    from app.services.chess import opening_theory as theory
+
+    assert theory.family_key("Caro Kann Defence Exchange Variation") == theory.family_key("Caro–Kann Defense")
+    for family, _, _, sequence, _ in theory.LESSONS:
+        board = theory.san_game(sequence)
+        assert board.is_valid(), family
+    for family, _, start, punishment, alternative, *_ in theory.TRAPS:
+        board = theory.san_game(start)
+        line = theory.san_game(punishment, board)
+        safe = theory.san_game(alternative, board)
+        assert line.is_valid() and safe.is_valid(), family
+        if "#" in punishment:
+            assert line.is_checkmate()
+    trap = theory.example_traps(theory.family_key("Caro-Kann Defense"))[0]
+    assert trap["label"] == "5…Ngf6"
+    assert theory.play_game([*trap["moves"], *trap["reply"]]).is_checkmate()
+    assert not theory.play_game([*trap["moves"], *trap["good"]]).is_checkmate()
+    first = theory.san_game("e4 c6 d4 d5")
+    transposed = theory.san_game("d4 d5 e4 c6")
+    assert theory.known_moves("Caro–Kann Defense", first) == theory.known_moves("Caro–Kann Defense", transposed)
+    assert any(move["san"] == "e5" for move in theory.known_moves("Caro–Kann Defense", first))
+
+
+def test_opening_engine_compares_the_deliberately_bad_move():
+    from app.services.chess import opening_theory as theory
+
+    trap = theory.example_traps(theory.family_key("Caro–Kann Defense"))[0]
+
+    class Engine:
+        async def analyse(self, board, limit, *, multipv=None, root_moves=None):
+            if root_moves:
+                assert root_moves[0].uci() == trap["bad"]
+                return {"score": chess.engine.PovScore(chess.engine.Mate(-1), chess.BLACK),
+                        "pv": [chess.Move.from_uci(move) for move in trap["reply"]]}
+            return [{"score": chess.engine.PovScore(chess.engine.Cp(20), chess.WHITE),
+                     "pv": [chess.Move.from_uci(trap["good"][0])]}]
+
+    result = asyncio.run(theory.analyse_position(Engine(), " ".join(trap["moves"]), trap["bad"]))
+    assert result["score"]["cp"] == 20
+    assert result["comparison"]["score"]["mate"] == 1
+    assert result["comparison"]["line"][-1]["san"] == "Nd6#"
+    assert result["comparison"]["loss"] > 24

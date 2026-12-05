@@ -1,21 +1,24 @@
 """Authenticated chess study workspace."""
+import asyncio
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
+
+import chess
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import func, literal, select, update
 from sqlalchemy.dialects.sqlite import insert
 
 from app.auth import get_current_user, has_service_access
 from app.database import async_session
-from app.services.chess import insights
+from app.services.chess import insights, opening_theory
 from app.services.chess.archive import profile_from_url
-from app.services.chess.models import ChessGame, ChessLineScore, ChessProfile
+from app.services.chess.models import ChessGame, ChessLineScore, ChessOpeningAnalysis, ChessProfile
 from app.services.chess.tactics import evidence_text, refresh_legacy_evidence
 
 router = APIRouter(prefix="/chess", tags=["chess"])
@@ -24,6 +27,15 @@ Period = Literal["day", "week", "month", "quarter", "half", "year", "all"]
 Speed = Literal["all", "bullet", "blitz", "rapid", "classical", "daily", "ultraBullet", "other"]
 Color = Literal["all", "white", "black"]
 Result = Literal["all", "win", "draw", "loss", "unknown"]
+
+
+UciMove = Annotated[str, Field(pattern=r"^[a-h][1-8][a-h][1-8][qrbn]?$")]
+
+
+class OpeningPosition(BaseModel):
+    family: str = Field(min_length=1, max_length=180)
+    moves: list[UciMove] = Field(max_length=200)
+    compare: UciMove | None = None
 
 
 class ProfileLink(BaseModel):
@@ -127,6 +139,57 @@ async def overview(profile_id: int, period: Period = "month", speed: Speed = "al
         }
 
 
+@router.get("/api/profiles/{profile_id}/opening-study")
+async def opening_study(
+    profile_id: int, family: str = Query(min_length=1, max_length=180),
+    variation: str | None = Query(None, max_length=180), eco: str | None = Query(None, max_length=4),
+    period: Period = "all", speed: Speed = "all", color: Color = "all", user=Depends(require_user),
+):
+    async with async_session() as session:
+        await owned_profile(session, user.id, profile_id)
+        where = insights.cohort(profile_id, period, speed)
+        where = await insights.family_filter(session, where, family)
+        if color != "all":
+            where.append(ChessGame.color == color)
+        if variation:
+            where.append(ChessGame.opening == variation)
+        if eco:
+            where.append(ChessGame.eco == eco)
+        return await opening_theory.study(session, where, family, variation, eco)
+
+
+@router.post("/api/opening-position")
+async def opening_position(payload: OpeningPosition, user=Depends(require_user)):
+    try:
+        board = opening_theory.play_game(payload.moves)
+        if payload.compare:
+            board.parse_uci(payload.compare)
+    except ValueError as error:
+        raise HTTPException(422, "В этой позиции сделан недопустимый ход.") from error
+    opening_moves = await asyncio.to_thread(opening_theory.known_moves, payload.family, board)
+    position = {"positions": insights.position_steps(board.root(), board.move_stack), "notes": opening_theory.position_notes(board),
+                "legal": [move.uci() for move in board.legal_moves] if not board.is_game_over() else [],
+                "book": opening_moves}
+    history = " ".join(payload.moves)
+    compare = payload.compare or ""
+    conditions = (ChessOpeningAnalysis.play == history, ChessOpeningAnalysis.compare == compare)
+    async with async_session() as session:
+        task = await session.scalar(select(ChessOpeningAnalysis).where(*conditions))
+        if task is not None:
+            return {**position, "status": task.analysis_state, "analysis": json.loads(task.analysis) if task.analysis else None}
+        pending = select(func.count()).select_from(ChessOpeningAnalysis).where(
+            ChessOpeningAnalysis.analysis_state.in_(("queued", "running")),
+        ).scalar_subquery()
+        request = select(
+            literal(history), literal(compare), literal("queued"), literal(0),
+        ).where(pending < 24)
+        inserted = await session.execute(insert(ChessOpeningAnalysis).from_select(
+            ["play", "compare", "analysis_state", "attempts"], request,
+        ).on_conflict_do_nothing(index_elements=["play", "compare"]))
+        await session.commit()
+        return {**position, "status": "queued" if inserted.rowcount else "busy", "analysis": None}
+
+
 @router.get("/api/profiles/{profile_id}/training")
 async def training(profile_id: int, period: Period = "month", speed: Speed = "all", user=Depends(require_user)):
     async with async_session() as session:
@@ -210,7 +273,8 @@ async def game(game_id: int, user=Depends(require_user)):
                     fact["text"] = evidence_text(fact)
         return {
             "id": record.id, "profile_id": record.profile_id, "opponent": record.opponent, "color": record.color, "result": record.result,
-            "speed": record.speed, "opening": record.opening, "analysis_state": record.analysis_state, "url": record.url,
+            "speed": record.speed, "opening": record.opening, "eco": record.eco, "variant": record.variant,
+            "opening_family": insights.opening_family(record.opening), "analysis_state": record.analysis_state, "url": record.url,
             "positions": positions, "analysis": analysis,
         }
 
