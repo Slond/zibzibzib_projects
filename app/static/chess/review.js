@@ -12,7 +12,7 @@ export function moveGrade(grade) {
     '" aria-label="' + mark[1] + '">' + mark[0] + '</span>' : "";
 }
 
-export function notation(positions, comments, selected, html) {
+export function notation(positions, comments, selected, html, {lines = [], active, choices} = {}) {
   const grades = new Map(comments.map(move => [move.ply, move.grade]));
   const moveButton = (move, ply) => '<button type="button" data-action="step" data-value="' + ply +
     '" class="notation-move" aria-current="' + (selected === ply ? "step" : "false") + '">' +
@@ -25,10 +25,43 @@ export function notation(positions, comments, selected, html) {
     if (!previous || previous.number !== number) rows.push({number});
     rows.at(-1)[side] = moveButton(move, i + 1);
   });
+  const inserts = new Map();
+  for (const line of lines) {
+    const entries = inserts.get(line.root) ?? [];
+    entries.push('<div class="notation-variation"><span>' + html(line.label) + '</span>' +
+      line.line.map((move, index) => '<button type="button" class="chip" data-action="line-move" data-value="' +
+        line.ply + ':' + line.key + ':' + index + '" aria-current="' +
+        (active?.key === line.key && active?.ply === line.ply && active.index === index ? "step" : "false") +
+        '">' + html(move.san) + "</button>").join("") + "</div>");
+    inserts.set(line.root, entries);
+  }
+  function after(ply) {
+    const branches = (inserts.get(ply) ?? []).join("");
+    if (choices?.root !== ply) return branches;
+    return branches + '<div class="notation-choices" aria-label="Выбрать продолжение">' +
+      choices.options.map((option, index) => '<button type="button" class="chip" data-action="choose-line" data-value="' +
+        index + '" aria-pressed="' + (choices.index === index) + '">' + html(option.label) + ' · ' +
+        html(option.san) + '</button>').join("") + '</div>';
+  }
+  const body = [];
+  let ply = 0;
+  body.push(after(0));
+  for (const row of rows) {
+    const whitePly = row.white ? ++ply : null;
+    const blackPly = row.black ? ++ply : null;
+    const whiteBranches = whitePly === null ? "" : after(whitePly);
+    const rowStart = '<div class="notation-row"><span>' + row.number + '.</span>';
+    const blank = '<span class="notation-blank">…</span>';
+    if (whiteBranches) {
+      body.push(rowStart + row.white + blank + '</div>', whiteBranches);
+      if (row.black) body.push(rowStart + blank + row.black + '</div>');
+    } else {
+      body.push(rowStart + (row.white ?? blank) + (row.black ?? blank) + '</div>');
+    }
+    if (blackPly !== null) body.push(after(blackPly));
+  }
   return '<div class="notation"><div class="notation-head"><span>Ход</span><span>Белые</span><span>Чёрные</span></div>' +
-    '<div class="notation-scroll" aria-label="Ходы партии">' + rows.map(row => '<div class="notation-row"><span>' +
-      row.number + '.</span>' + (row.white ?? "<span>…</span>") + (row.black ?? "<span>…</span>") + '</div>').join("") +
-    "</div></div>";
+    '<div class="notation-scroll" aria-label="Ходы партии">' + body.join("") + "</div></div>";
 }
 
 function scoreValue({cp, mate, winning}) {
@@ -44,6 +77,20 @@ function scoreLabel(score) {
   }
   const value = (score.cp ?? 0) / 100;
   return (value > 0 ? "+" : "") + value.toFixed(2);
+}
+
+export function evaluationBar(score, orientation, html, pending = false) {
+  const value = score ? scoreValue(score) : 0;
+  const white = score?.mate !== null && score?.mate !== undefined && value !== 0 ?
+    (value > 0 ? 100 : 0) : 50 + 50 * Math.tanh(value / 440);
+  const whiteOnTop = orientation === "black";
+  const darkAhead = value < 0;
+  const labelAtTop = whiteOnTop !== darkAhead;
+  const label = score ? scoreLabel(score) : pending ? "…" : "—";
+  return '<div class="position-eval-track' + (whiteOnTop ? ' white-top' : '') + '" title="' +
+    html(score ? "Оценка за белых: " + label : pending ? "Stockfish считает вариант" : "Оценка недоступна") + '">' +
+    '<div class="position-eval-white" style="height:' + white + '%"></div><span class="position-eval-label' +
+    (labelAtTop ? ' label-top' : '') + (darkAhead ? ' label-dark' : '') + '">' + html(label) + '</span></div>';
 }
 
 export function evaluationChart(scores, comments, cursor, html) {

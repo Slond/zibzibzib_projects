@@ -80,7 +80,7 @@ def motifs(board: chess.Board, pv: list[chess.Move]) -> list[dict]:
             behind = pin[1]
             found.append({"theme": "pin", "text": f"{prefix} Эта фигура связана: за ней {PIECE_NAMES[board.piece_type_at(behind)]} на {square(behind)}."})
         elif not any(reply.to_square == target for reply in position.generate_legal_captures()):
-            found.append({"theme": "hanging", "text": f"{prefix} Соперник не может сразу отбить."})
+            found.append({"theme": "hanging", "text": f"{prefix} Следом эту фигуру нельзя взять в ответ."})
         elif len(pv) > 1 and pv[1].to_square == target and VALUES[captured] > VALUES[move.promotion or source_piece]:
             found.append({"theme": "exchange", "text": f"{prefix} Даже после ответного взятия размен выгоден."})
 
@@ -131,3 +131,27 @@ def refresh_legacy_evidence(move: dict, positions: list[dict] | None = None) -> 
         if kind in fens and line and not (kind == "missed" and line[0]["san"] == move["san"]):
             result.extend(coaching_evidence(kind, chess.Board(fens[kind]), line, step))
     return [*result, *contexts]
+
+
+def evidence_text(evidence: dict) -> str:
+    text = evidence["text"]
+    if evidence["theme"] != "hanging":
+        return text
+    kind = evidence["kind"]
+    if kind not in {"allowed", "missed"} or not evidence.get("line"):
+        return text
+    first = evidence["line"][0]
+    try:
+        board = chess.Board(evidence["fen"])
+        move = chess.Move.from_uci(first["uci"])
+        san = first["san"]
+    except (KeyError, TypeError, ValueError):
+        return text
+    captured = board.piece_type_at(move.to_square)
+    if captured not in ACCUSATIVE_NAMES:
+        return text
+    piece = ACCUSATIVE_NAMES[captured]
+    square = chess.square_name(move.to_square)
+    if kind == "allowed":
+        return f"После твоего хода соперник играет {san} и забирает {piece} на {square}. Сразу отбить на {square} ты не можешь."
+    return f"Ход {san} забирает {piece} соперника на {square}. Соперник не может сразу ответить взятием на этом поле."

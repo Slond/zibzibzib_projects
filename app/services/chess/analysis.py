@@ -153,12 +153,20 @@ async def review_game(engine, pgn: str, color: str) -> dict:
     return {"engine": engine.id.get("name", "Stockfish"), "version": 2, "scores": evaluation, "observations": observations, "grades": grades}
 
 
-async def start_engine():
+async def start_engine(hash_size=64):
     transport, engine = await chess.engine.popen_uci(ENGINE)
     try:
-        options = {"Threads": 1, "Hash": 64, "UCI_ShowWDL": True}
+        options = {"Threads": 1, "Hash": hash_size, "UCI_ShowWDL": True}
         await engine.configure({name: value for name, value in options.items() if name in engine.options})
     except BaseException:
         transport.close()
         raise
     return transport, engine
+
+
+async def score_line(engine, positions: list[str]) -> list[dict]:
+    scores = []
+    for fen in positions:
+        board = chess.Board(fen)
+        scores.append(display_eval(await quick_eval(engine, board, BASE_NODES), chess.WHITE))
+    return scores

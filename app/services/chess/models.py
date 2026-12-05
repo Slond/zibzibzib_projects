@@ -49,3 +49,19 @@ class ChessGame(Base):
     claim = Column(String(32))
     lease_until = Column(DateTime)
     attempts = Column(Integer, nullable=False, default=0)
+
+
+class ChessLineScore(Base):
+    __tablename__ = "chess_line_scores"
+    __table_args__ = (UniqueConstraint("game_id", "ply", "kind"),)
+
+    id = Column(Integer, primary_key=True)
+    game_id = Column(Integer, ForeignKey("chess_games.id", ondelete="CASCADE"), nullable=False)
+    ply = Column(Integer, nullable=False)
+    kind = Column(String(12), nullable=False)
+    positions = Column(Text, nullable=False)
+    scores = Column(Text)
+    analysis_state = Column(String(12), nullable=False, default="queued", index=True)
+    claim = Column(String(32))
+    lease_until = Column(DateTime)
+    attempts = Column(Integer, nullable=False, default=0)

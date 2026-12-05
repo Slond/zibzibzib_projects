@@ -29,7 +29,7 @@ function showBadge(host, orientation, square, symbol) {
   host.append(badge);
 }
 
-export function drawBoard(host, fen, {orientation = "white", highlight = "", arrow = false, badge, playable, move} = {}) {
+export function drawBoard(host, fen, {orientation = "white", highlight = "", arrow = "", badge, hint, playable, move} = {}) {
   const squares = squareNames(fen);
   if (orientation === "black") squares.reverse();
   const keyboardBoard = document.createElement("div");
@@ -43,6 +43,7 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
     cell.className = "tile-square" + ((rank + file) % 2 ? " dark" : "");
     if (highlight?.slice(0, 2) === name) cell.classList.add("move-from");
     if (highlight?.slice(2, 4) === name) cell.classList.add("move-to");
+    if (hint === name) cell.classList.add("hint-square");
     if (playable) {
       cell.type = "button";
       cell.dataset.square = name;
@@ -68,6 +69,19 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
     keyboardBoard.append(cell);
   }
   host.replaceChildren(keyboardBoard);
+  if (arrow) {
+    const coords = square => {
+      const i = squares.findIndex(item => item.name === square);
+      return [i % 8 + .5, Math.floor(i / 8) + .5];
+    };
+    const [x1, y1] = coords(arrow.slice(0, 2));
+    const [x2, y2] = coords(arrow.slice(2, 4));
+    keyboardBoard.insertAdjacentHTML("beforeend", '<svg class="board-arrow" viewBox="0 0 8 8" aria-hidden="true">' +
+      '<defs><marker id="fallback-arrow-tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto">' +
+      '<path d="M 0 0 L 10 5 L 0 10 Z" fill="currentColor"/></marker></defs>' +
+      '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+      '" stroke="currentColor" stroke-width=".16" marker-end="url(#fallback-arrow-tip)"/></svg>');
+  }
   showBadge(host, orientation, highlight?.slice(2, 4), badge);
   if (!cmLoad) return;
   cmLoad.then(modules => {
@@ -92,12 +106,12 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
         board.removeMarkers();
         board.removeArrows();
         showBadge(host, orientation, uci?.slice(2, 4), badge);
-        if (!uci) return;
-        const from = uci.slice(0, 2);
-        const to = uci.slice(2, 4);
-        board.addMarker({...MARKER_TYPE.square, class: "move-from"}, from);
-        board.addMarker({...MARKER_TYPE.square, class: "move-to"}, to);
-        if (arrow) board.addArrow(ARROW_TYPE.success, from, to);
+        if (uci) {
+          board.addMarker({...MARKER_TYPE.square, class: "move-from"}, uci.slice(0, 2));
+          board.addMarker({...MARKER_TYPE.square, class: "move-to"}, uci.slice(2, 4));
+        }
+        if (hint) board.addMarker({...MARKER_TYPE.square, class: "hint-square"}, hint);
+        if (arrow) board.addArrow(ARROW_TYPE.success, arrow.slice(0, 2), arrow.slice(2, 4));
       };
       host.showMove(highlight, arrow, badge);
       host.dataset.fen = fen;

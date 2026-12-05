@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import calendar
 import json
+import re
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import case, func, select
 
 from app.database import utcnow
 
-from .tactics import THEMES, refresh_legacy_evidence
+from .tactics import THEMES, evidence_text, refresh_legacy_evidence
 from .archive import read_pgn
 from .models import ChessGame
 
@@ -96,34 +97,87 @@ async def summary(session, where):
     }
 
 
+OPENING_ROOT = re.compile(
+    r"^(.+?\b(?:defen[cs]e|gambit|opening|attack|system|game|debut|setup|защита|гамбит|партия|дебют)\b)",
+    re.IGNORECASE,
+)
+
+
+def opening_family(name):
+    normalized = name.replace("–", "-").replace("’", "'").split(":", 1)[0].strip()
+    normalized = re.split(r"\s+\d+\.", normalized, maxsplit=1)[0]
+    match = OPENING_ROOT.match(normalized)
+    family = match[1] if match else normalized
+    if re.fullmatch(r"Caro[- ]Kann Defen[cs]e", family, re.I):
+        return "Caro–Kann Defense"
+    return family
+
+
+def game_filters(where, start=None, end=None, min_moves=None, max_moves=None):
+    where = list(where)
+    for bound, compare in ((start, ChessGame.played_at.__ge__), (end, ChessGame.played_at.__lt__)):
+        if bound is not None:
+            utc = bound.astimezone(timezone.utc).replace(tzinfo=None) if bound.tzinfo else bound
+            where.append(compare(utc))
+    if min_moves is not None:
+        where.append(ChessGame.plies >= max(0, 2 * min_moves - 1))
+    if max_moves is not None:
+        where.append(ChessGame.plies <= 2 * max_moves)
+    return where
+
+
+async def family_filter(session, where, family):
+    if family is None:
+        return where
+    names = await session.scalars(select(ChessGame.opening).where(*where).distinct())
+    return [*where, ChessGame.opening.in_([name for name in names if opening_family(name) == family])]
+
+
 async def openings(session, where):
     grouped = await session.execute(select(
         ChessGame.opening, ChessGame.eco, ChessGame.color, ChessGame.result, func.count(),
     ).where(*where).group_by(ChessGame.opening, ChessGame.eco, ChessGame.color, ChessGame.result))
     result = {}
     for name, eco, color, outcome, count in grouped:
-        row = result.setdefault((name, eco), {"name": name, "eco": eco, "total": 0, "results": counts(), "colors": {}})
+        row = result.setdefault((name, eco), {"name": name, "family": opening_family(name), "eco": eco, "total": 0, "results": counts(), "colors": {}})
         row["total"] += count
         row["results"][outcome] += count
         row["colors"].setdefault(color, counts())[outcome] += count
     return sorted(result.values(), key=lambda row: (-row["total"], row["name"], row["eco"]))
 
 
-async def timeline(session, where, period, speed):
+def activity_points(rows, frame, monthly):
+    buckets = dict(rows)
+    if not buckets:
+        return []
+    current = datetime.strptime(next(iter(buckets)), frame)
+    last = datetime.strptime(next(reversed(buckets)), frame)
+    result = []
+    while current <= last:
+        stamp = current.strftime(frame)
+        result.append({"time": stamp, "value": buckets.get(stamp, 0)})
+        if monthly:
+            current = (current.replace(day=28) + timedelta(days=4)).replace(day=1)
+        else:
+            current += timedelta(hours=1) if "%H" in frame else timedelta(days=1)
+    return result
+
+
+async def timeline(session, where, period, speed, rating_speed=None, *, rating_where=None):
     monthly = period in {"half", "year", "all"}
     frame = "%Y-%m" if monthly else "%Y-%m-%d"
     if period == "day":
         frame = "%Y-%m-%dT%H:00"
     bucket = func.strftime(frame, ChessGame.played_at)
     rows = await session.execute(select(bucket, func.count()).where(*where).group_by(bucket).order_by(bucket))
-    activity = [{"time": stamp, "value": count} for stamp, count in rows]
-    rated_where = [*where, ChessGame.rated.is_(True), ChessGame.rating.is_not(None)]
-    if speed in {"all", "other"}:
-        speed = await session.scalar(select(ChessGame.speed).where(*rated_where).group_by(
-            ChessGame.speed
-        ).order_by(func.count().desc(), ChessGame.speed).limit(1))
+    activity = activity_points(rows.all(), frame, monthly)
+    rated_where = [*(where if rating_where is None else rating_where), ChessGame.rated.is_(True), ChessGame.rating.is_not(None)]
+    speeds = list(await session.scalars(select(ChessGame.speed).where(*rated_where).group_by(
+        ChessGame.speed,
+    ).order_by(func.count().desc(), ChessGame.speed)))
+    speed = next((value for value in (rating_speed, speed, *speeds) if value in speeds), None)
     if speed is None:
-        return {"activity": activity, "rating": [], "rating_speed": None}
+        return {"activity": activity, "rating": [], "rating_speed": None, "rating_speeds": []}
     rank = func.row_number().over(
         partition_by=bucket, order_by=(ChessGame.played_at.desc(), ChessGame.id.desc())
     ).label("rank")
@@ -131,7 +185,7 @@ async def timeline(session, where, period, speed):
         *rated_where, ChessGame.speed == speed,
     ).subquery()
     rating = await session.execute(select(sample.c.stamp, sample.c.rating).where(sample.c.rank == 1).order_by(sample.c.stamp))
-    return {"activity": activity, "rating": [{"time": stamp, "value": value} for stamp, value in rating], "rating_speed": speed}
+    return {"activity": activity, "rating": [{"time": stamp, "value": value} for stamp, value in rating], "rating_speed": speed, "rating_speeds": speeds}
 
 
 async def plan(session, where):
@@ -159,7 +213,7 @@ async def plan(session, where):
                 if evidence["kind"] in {"allowed", "missed"}:
                     group[evidence["kind"]] += 1
                 example = {
-                    "game_id": game_id, "ply": move["ply"], "text": evidence["text"],
+                    "game_id": game_id, "ply": move["ply"], "text": evidence_text(evidence),
                     "kind": evidence["kind"], "weight": move["loss"], "exercise": bool(evidence["line"]),
                 }
                 group["examples"] = sorted(

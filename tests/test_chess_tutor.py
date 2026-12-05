@@ -11,9 +11,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.database import Base, User, utcnow
 from app.services.chess import archive, insights, worker
-from app.services.chess.analysis import review_game
-from app.services.chess.models import ChessGame, ChessProfile
-from app.services.chess.tactics import motifs, refresh_legacy_evidence
+from app.services.chess.analysis import review_game, score_line
+from app.services.chess.models import ChessGame, ChessLineScore, ChessProfile
+from app.services.chess.tactics import evidence_text, motifs, refresh_legacy_evidence
 
 FEN = "r2q3k/ppp3pp/8/4N3/2B5/8/PPP2PPP/R2Q2K1 w - - 0 1"
 PGN = f'''[Event "Test"]
@@ -133,6 +133,36 @@ def test_archive_queue_analysis_and_period_views(tmp_path, monkeypatch):
                 fork = next(theme for theme in themes if theme["key"] == "double_attack")
                 assert fork["missed"] == fork["games"] == 1
                 assert fork["examples"][0]["exercise"]
+
+                other = archive.normalize("chesscom", "student", {
+                    "url": "https://www.chess.com/game/live/12346", "pgn": PGN, "rated": True,
+                    "end_time": int(utcnow().timestamp()), "time_class": "blitz", "rules": "chess",
+                    "white": {"username": "Student", "rating": 1200}, "black": {"username": "Opponent"},
+                })
+                session.add(ChessGame(profile_id=profile.id, **other))
+                await session.commit()
+                timeline = await insights.timeline(session, where, "week", "rapid", "blitz",
+                                                   rating_where=insights.cohort(profile.id, "week", "all"))
+                assert set(timeline["rating_speeds"]) == {"rapid", "blitz"}
+                assert timeline["rating"][0]["value"] == 1200
+                assert timeline["activity"][0]["value"] == 1
+                start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+                assert (await insights.summary(session, insights.game_filters(where, start, min_moves=1, max_moves=1)))["total"] == 1
+                assert (await insights.summary(session, insights.game_filters(where, end=start)))["total"] == 0
+                assert (await insights.summary(session, insights.game_filters(where, min_moves=2)))["total"] == 0
+                family = await insights.family_filter(session, where, "Italian Game")
+                assert (await insights.summary(session, family))["total"] == 1
+
+                task = ChessLineScore(game_id=game.id, ply=1, kind="best",
+                                      positions=json.dumps([FEN, critical["best"][0]["fen"]]))
+                session.add(task)
+                await session.commit()
+            claim = await worker.next_analysis(ChessLineScore, (ChessLineScore.id,))
+            assert claim.id == task.id and claim.attempts == 1
+            scores = await score_line(TestEngine(), json.loads(claim.positions))
+            assert [score["cp"] for score in scores] == [500, -500]
+            assert await worker.update_claim(ChessLineScore, claim, analysis_state="ready", scores=json.dumps(scores))
+            assert await worker.next_analysis(ChessLineScore, (ChessLineScore.id,)) is None
         finally:
             await engine.dispose()
 
@@ -229,3 +259,15 @@ def test_both_sides_of_a_tactical_example_can_be_exercises(tmp_path):
         finally:
             await engine.dispose()
     asyncio.run(exercise())
+
+def test_opening_family_and_capture_perspective():
+    family = "Caro–Kann Defense"
+    assert insights.opening_family("Caro Kann Defense Exchange Variation 3...cxd5") == family
+    assert insights.opening_family("Caro-Kann Defence: Fantasy Variation") == family
+    fact = {
+        "theme": "hanging", "kind": "allowed", "text": "Ладья берёт слона на e2.",
+        "fen": "4r2k/8/8/8/8/8/4B3/7K b - - 0 1", "line": [{"san": "Rxe2", "uci": "e8e2"}],
+    }
+    assert "соперник играет Rxe2 и забирает слона на e2" in evidence_text(fact)
+    assert "ты не можешь" in evidence_text(fact)
+    assert "забирает слона соперника" in evidence_text({**fact, "kind": "missed"})

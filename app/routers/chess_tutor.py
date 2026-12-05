@@ -1,5 +1,6 @@
 """Authenticated chess study workspace."""
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -14,8 +15,8 @@ from app.auth import get_current_user, has_service_access
 from app.database import async_session
 from app.services.chess import insights
 from app.services.chess.archive import profile_from_url
-from app.services.chess.models import ChessGame, ChessProfile
-from app.services.chess.tactics import refresh_legacy_evidence
+from app.services.chess.models import ChessGame, ChessLineScore, ChessProfile
+from app.services.chess.tactics import evidence_text, refresh_legacy_evidence
 
 router = APIRouter(prefix="/chess", tags=["chess"])
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "templates")
@@ -111,14 +112,17 @@ async def sync_profile(profile_id: int, user=Depends(require_user)):
 
 
 @router.get("/api/profiles/{profile_id}/overview")
-async def overview(profile_id: int, period: Period = "month", speed: Speed = "all", user=Depends(require_user)):
+async def overview(profile_id: int, period: Period = "month", speed: Speed = "all",
+                   rating_speed: str | None = Query(None, max_length=24), user=Depends(require_user)):
     async with async_session() as session:
         profile = await owned_profile(session, user.id, profile_id)
         where = insights.cohort(profile_id, period, speed)
         summary = await insights.summary(session, where)
         return {
             "profile": profile_data(profile), "summary": summary,
-            "timeline": await insights.timeline(session, where, period, speed),
+            "timeline": await insights.timeline(
+                session, where, period, speed, rating_speed, rating_where=insights.cohort(profile_id, period, "all"),
+            ),
             "openings": await insights.openings(session, where),
         }
 
@@ -136,11 +140,16 @@ async def games(
     profile_id: int, period: Period = "month", speed: Speed = "all", color: Color = "all", result: Result = "all",
     opening: str | None = Query(None, max_length=180), eco: str | None = Query(None, max_length=4),
     limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0), brilliant: bool = False,
+    start: datetime | None = None, end: datetime | None = None,
+    min_moves: int | None = Query(None, ge=0), max_moves: int | None = Query(None, ge=0),
+    order: Literal["date-desc", "date-asc", "moves-desc", "moves-asc"] = "date-desc",
+    family: str | None = Query(None, max_length=180),
     user=Depends(require_user),
 ):
     async with async_session() as session:
         await owned_profile(session, user.id, profile_id)
-        where = insights.cohort(profile_id, period, speed)
+        where = insights.game_filters(insights.cohort(profile_id, period, speed), start, end, min_moves, max_moves)
+        where = await insights.family_filter(session, where, family)
         if color != "all":
             where.append(ChessGame.color == color)
         if result != "all":
@@ -152,8 +161,14 @@ async def games(
         if eco is not None:
             where.append(ChessGame.eco == eco)
         total = await session.scalar(select(func.count()).select_from(ChessGame).where(*where))
+        ordering = {
+            "date-desc": (ChessGame.played_at.desc(),),
+            "date-asc": (ChessGame.played_at.asc(),),
+            "moves-desc": (((ChessGame.plies + 1) // 2).desc(), ChessGame.played_at.desc()),
+            "moves-asc": (((ChessGame.plies + 1) // 2).asc(), ChessGame.played_at.desc()),
+        }
         rows = await session.execute(select(*insights.PUBLIC).where(*where).order_by(
-            ChessGame.played_at.desc(), ChessGame.id.desc(),
+            *ordering[order], ChessGame.id.desc(),
         ).offset(offset).limit(limit))
         return {"total": total, "games": [insights.game_card(row) for row in rows]}
 
@@ -161,6 +176,8 @@ async def games(
 @router.get("/api/profiles/{profile_id}/pgn")
 async def download_archive(
     profile_id: int, period: Period = "all", speed: Speed = "all", user=Depends(require_user),
+    start: datetime | None = None, end: datetime | None = None,
+    min_moves: int | None = Query(None, ge=0), max_moves: int | None = Query(None, ge=0),
 ):
     async with async_session() as session:
         profile = await owned_profile(session, user.id, profile_id)
@@ -168,7 +185,7 @@ async def download_archive(
     async def archive():
         async with async_session() as session:
             rows = await session.stream_scalars(select(ChessGame.pgn).where(
-                *insights.cohort(profile_id, period, speed)
+                *insights.game_filters(insights.cohort(profile_id, period, speed), start, end, min_moves, max_moves)
             ).order_by(ChessGame.played_at, ChessGame.id).execution_options(yield_per=50))
             async for pgn in rows:
                 yield pgn.rstrip() + "\n\n"
@@ -187,11 +204,39 @@ async def game(game_id: int, user=Depends(require_user)):
         if analysis and analysis.get("version", 1) < 2:
             for move in analysis["observations"]:
                 move["evidence"] = refresh_legacy_evidence(move, positions)
+        if analysis:
+            for move in analysis["observations"]:
+                for fact in move["evidence"]:
+                    fact["text"] = evidence_text(fact)
         return {
-            "id": record.id, "opponent": record.opponent, "color": record.color, "result": record.result,
+            "id": record.id, "profile_id": record.profile_id, "opponent": record.opponent, "color": record.color, "result": record.result,
             "speed": record.speed, "opening": record.opening, "analysis_state": record.analysis_state, "url": record.url,
             "positions": positions, "analysis": analysis,
         }
+
+
+@router.post("/api/games/{game_id}/lines/{ply}/{kind}")
+async def line_scores(game_id: int, ply: int, kind: Literal["best", "response"], user=Depends(require_user)):
+    async with async_session() as session:
+        record = await owned_game(session, user.id, game_id)
+        analysis = json.loads(record.analysis) if record.analysis else {}
+        move = next((item for item in analysis.get("observations", ()) if item["ply"] == ply), None)
+        if not move or not move[kind]:
+            raise HTTPException(404, "Вариант не найден.")
+        filters = (ChessLineScore.game_id == game_id, ChessLineScore.ply == ply, ChessLineScore.kind == kind)
+        task = await session.scalar(select(ChessLineScore).where(*filters))
+        if task is None:
+            positions = insights.positions(record.pgn)
+            root = ply if kind == "response" else ply - 1
+            if not 0 <= root < len(positions):
+                raise HTTPException(404, "Начальная позиция варианта не найдена.")
+            await session.execute(insert(ChessLineScore).values(
+                game_id=game_id, ply=ply, kind=kind,
+                positions=json.dumps([positions[root]["fen"], *(step["fen"] for step in move[kind])]),
+            ).on_conflict_do_nothing(index_elements=["game_id", "ply", "kind"]))
+            await session.commit()
+            return {"status": "queued", "scores": None}
+        return {"status": task.analysis_state, "scores": json.loads(task.scores) if task.scores else None}
 
 
 @router.get("/api/games/{game_id}/pgn", response_class=PlainTextResponse)
