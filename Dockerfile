@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.11-slim-bookworm AS app-base
 
 WORKDIR /app
 
@@ -9,5 +9,15 @@ COPY app/ ./app/
 COPY clients/activity/ ./clients/activity/
 COPY migrations/ ./migrations/
 COPY alembic.ini ./
+
+FROM app-base AS chess-worker
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends stockfish \
+    && rm -rf /var/lib/apt/lists/*
+ENV CHESS_STOCKFISH=/usr/games/stockfish
+CMD ["python", "-m", "app.services.chess.worker"]
+
+FROM app-base AS web
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8199"]

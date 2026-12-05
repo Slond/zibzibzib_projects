@@ -1,0 +1,162 @@
+import asyncio
+import json
+from datetime import datetime, timezone
+
+import chess
+import chess.engine
+import httpx
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.database import Base, User, utcnow
+from app.services.chess import archive, insights, worker
+from app.services.chess.analysis import review_game
+from app.services.chess.models import ChessGame, ChessProfile
+
+FEN = "r2q3k/ppp3pp/8/4N3/2B5/8/PPP2PPP/R2Q2K1 w - - 0 1"
+PGN = f'''[Event "Test"]
+[White "Student"]
+[Black "Opponent"]
+[Result "0-1"]
+[SetUp "1"]
+[FEN "{FEN}"]
+[ECO "C50"]
+[Opening "Italian Game"]
+
+1. Nf3 {{ [%clk 0:00:09] }} 0-1
+'''
+
+
+def test_profile_links_are_normalized_and_locked_to_provider():
+    assert archive.profile_from_url("Chess.com/member/Student/") == ("chesscom", "student")
+    assert archive.profile_from_url("https://lichess.org/@/Student") == ("lichess", "student")
+    for url in (
+        "https://chess.com.other.test/member/student",
+        "https://chess.com@other.test/member/student",
+        "https://chess.com:8000/member/student",
+        "https://lichess.org/redirect?next=/@/student",
+    ):
+        with pytest.raises(ValueError):
+            archive.profile_from_url(url)
+
+
+def test_calendar_periods_clamp_month_end():
+    end = datetime(2024, 5, 31, 12, tzinfo=timezone.utc)
+    assert insights.since_period("quarter", end) == datetime(2024, 2, 29, 12, tzinfo=timezone.utc)
+    assert insights.since_period("all", end) is None
+
+
+class TestEngine:
+    __test__ = False
+    id = {"name": "Stockfish fixture"}
+
+    async def analyse(self, board, limit, *, multipv=None, root_moves=None):
+        if board.turn == chess.BLACK:
+            return {"score": chess.engine.PovScore(chess.engine.Cp(500), chess.BLACK), "pv": []}
+        nudge = board.parse_san("Nf3")
+        fork = board.parse_san("Nf7+")
+        a = {"score": chess.engine.PovScore(chess.engine.Cp(500), chess.WHITE), "pv": [fork]}
+        b = {"score": chess.engine.PovScore(chess.engine.Cp(-500), chess.WHITE), "pv": [nudge]}
+        if multipv:
+            return [a, b]
+        return b if root_moves else a
+
+
+async def chesscom_fixture(request):
+    base = "/pub/player/student/games"
+    if request.url.path == base + "/archives":
+        return httpx.Response(200, json={"archives": ["https://api.chess.com" + base + "/2026/12"]})
+    assert request.url.path == base + "/2026/12"
+    raw = {
+        "url": "https://www.chess.com/game/live/12345",
+        "pgn": PGN, "rated": True, "end_time": int(utcnow().timestamp()),
+        "time_class": "rapid", "rules": "chess",
+        "white": {"username": "Student", "rating": 1400},
+        "black": {"username": "Opponent", "rating": 1410},
+    }
+    return httpx.Response(200, json={"games": [raw, raw]})
+
+
+def test_archive_queue_analysis_and_period_views(tmp_path, monkeypatch):
+    async def exercise():
+        engine = create_async_engine("sqlite+aiosqlite:///" + str(tmp_path / "chess.db"))
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr(worker, "async_session", sessions)
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with sessions() as session:
+                user = User(email="student@example.test", password_hash="unused", is_admin=False)
+                session.add(user)
+                await session.flush()
+                session.add(ChessProfile(user_id=user.id, platform="chesscom", username="student"))
+                await session.commit()
+            async with httpx.AsyncClient(transport=httpx.MockTransport(chesscom_fixture)) as client:
+                token = await worker.claim_next(ChessProfile, ChessProfile.sync_state == "queued", (ChessProfile.id,), {
+                    "sync_state": "running",
+                })
+                assert token is not None
+                await worker.sync_profile(client, token)
+
+            async with sessions() as session:
+                assert await session.scalar(select(func.count()).select_from(ChessGame)) == 1
+                profile = await session.get(ChessProfile, token.id)
+                assert profile.sync_state == "ready"
+                game = await session.scalar(select(ChessGame))
+                assert game.plies == 1
+                assert game.result == "loss"
+                assert game.pgn == PGN
+
+            result = await review_game(TestEngine(), game.pgn, game.color)
+            critical = result["observations"][0]
+            assert critical["grade"] == "blunder"
+            assert critical["best"][0]["san"] == "Nf7+"
+            assert {fact["theme"] for fact in critical["evidence"]} == {"fork", "clock"}
+            assert len(insights.positions(PGN)) == 2
+
+            async with sessions() as session:
+                game.analysis_state = "ready"
+                game.analysis = json.dumps(result)
+                session.add(game)
+                await session.commit()
+                where = insights.cohort(profile.id, "week", "rapid")
+                overview = await insights.summary(session, where)
+                assert overview["total"] == overview["reviewed"] == 1
+                assert overview["results"]["loss"] == 1
+                assert overview["grades"]["blunder"] == 1
+                assert (await insights.openings(session, where))[0]["eco"] == "C50"
+                assert (await insights.timeline(session, where, "week", "all"))["rating"][0]["value"] == 1400
+                assert (await insights.summary(session, insights.cohort(profile.id, "week", "bullet")))["total"] == 0
+                themes = await insights.plan(session, where)
+                fork = next(theme for theme in themes if theme["key"] == "fork")
+                assert fork["missed"] == fork["games"] == 1
+                assert fork["examples"][0]["exercise"]
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+def test_lichess_stream_normalization():
+    async def exercise():
+        async def respond(request):
+            assert request.url.path == "/api/games/user/student"
+            assert request.url.params["pgnInJson"] == "true"
+            assert request.headers["accept"] == "application/x-ndjson"
+            raw = {
+                "id": "ABc9xy12", "createdAt": 1770000000000, "pgn": PGN, "winner": "black",
+                "status": "resign", "speed": "correspondence", "variant": "standard",
+                "players": {"white": {"user": {"id": "student"}}, "black": {"user": {"id": "opponent"}}},
+                "opening": {"eco": "C50", "name": "Italian Game"},
+            }
+            return httpx.Response(200, content=json.dumps(raw) + "\n")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            items = [raw async for raw in archive.games_from_api(client, "lichess", "student", None)]
+        game = archive.normalize("lichess", "student", items[0])
+        assert game["external_id"] == "ABc9xy12"
+        assert game["speed"] == "daily"
+        assert game["plies"] == 1
+
+    asyncio.run(exercise())

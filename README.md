@@ -8,6 +8,7 @@ FastAPI с разными проектами
 - **Finance** (`/finance`) — учет личных финансов с webhook для iOS Shortcuts
 - **VPN** (`/vpn`) — администраторская панель AmneziaWG 3.1: выдача ключей и трафик
 - **Weather** (`/weather`) — мониторинг датчиков Yandex Smart Home
+- **Шахматный тьютор** (`/chess`) — импорт Chess.com и Lichess, анализ партий Stockfish и тренировки по своим ошибкам
 - **Спорт** (`/sport`) — личные тренировки, календарь, результаты подходов и техника упражнений
 - **Питание** (`/nutrition`) — отдельный пункт главного меню; пока страница подготовки раздела
 - **Активность** (`/activity`) — личный дневник: заголовок окна с Mac/Windows и геолокация с iPhone. Данные изолированы по пользователю
@@ -53,7 +54,7 @@ python3 scripts/check_public_content.py --history
 
 ```bash
 # Применить все миграции
-alembic upgrade head
+alembic upgrade heads
 
 # Создать новую миграцию (автогенерация)
 alembic revision --autogenerate -m "описание"

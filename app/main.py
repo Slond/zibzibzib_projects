@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from app.routers import chess_tutor
 from app.config import YANDEX_TOKEN, POLL_INTERVAL_SECONDS
 from app.database import init_db
 from app.auth import (
@@ -171,6 +172,7 @@ app.include_router(finance.router)
 app.include_router(weather.router)
 app.include_router(activity.router)
 app.include_router(vpn.router)
+app.include_router(chess_tutor.router)
 app.include_router(jobs.router)
 app.include_router(sport.router)
 app.include_router(sport_coaching.router)

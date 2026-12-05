@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Шахматный тьютор</title>
+  {% if has_cm_board %}
+  <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/chessboard.css">
+  <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/extensions/markers/markers.css">
+  <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/extensions/arrows/arrows.css">
+  {% endif %}
+  <link rel="stylesheet" href="/static/chess/styles.css">
+  <script defer src="/static/chess/pieces.js"></script>
+  <script type="module" src="/static/chess/app.js"></script>
+</head>
+<body data-cm-board="{{ 'true' if has_cm_board else 'false' }}">
+<header class="top">
+  <div class="shell">
+    <a class="brand brand-link" href="/"><span class="brand-mark" aria-hidden="true">♞</span>Шахматный тьютор</a>
+    <nav id="nav" aria-label="Разделы"></nav>
+    <button class="profile" type="button" data-action="profile"><span class="avatar" aria-hidden="true">♙</span><span class="profile-copy"><strong id="profile-name">Подключить профиль</strong><small id="profile-source">Chess.com или Lichess</small></span></button>
+  </div>
+</header>
+<main class="shell">
+  <div class="page-intro"><div id="intro"><h1>Твоя игра в цифрах</h1></div></div>
+  <div id="banner" class="status" role="status" hidden></div>
+  <div id="notice" class="error" role="alert" hidden></div>
+  <div class="filters" id="filters"></div>
+  <div id="content"><p class="empty">Загружаем профили…</p></div>
+</main>
+<dialog id="profile-dialog" aria-labelledby="dialog-title">
+  <div class="dialog-top"><h2 id="dialog-title">Шахматные профили</h2><button class="icon-button" type="button" data-action="close" aria-label="Закрыть">×</button></div>
+  <div id="profiles" class="lesson-list"></div>
+  <form id="profile-form" novalidate>
+    <label for="profile-url">Ссылка на профиль Chess.com или Lichess</label>
+    <input class="dialog-input" id="profile-url" placeholder="https://lichess.org/@/username" type="url" inputmode="url" maxlength="240" autocomplete="off" aria-describedby="profile-error">
+    <p class="error" role="alert" id="profile-error" hidden></p>
+    <div class="dialog-actions"><button type="submit" class="button">Импортировать партии</button></div>
+  </form>
+</dialog>
+</body>
+</html>

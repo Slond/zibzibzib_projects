@@ -23,6 +23,20 @@ services:
     networks:
       - web_net
 
+  chess-worker:
+    build:
+      context: .
+      target: chess-worker
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      - DATABASE_URL=sqlite+aiosqlite:///./data/main-project.db
+      - CHESS_BASE_NODES=${CHESS_BASE_NODES:-25000}
+      - CHESS_DEEP_NODES=${CHESS_DEEP_NODES:-125000}
+    volumes:
+      - ./data:/app/data
+
 networks:
   web_net:
     external: true

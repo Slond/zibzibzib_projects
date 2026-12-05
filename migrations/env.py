@@ -9,6 +9,7 @@ from alembic import context
 
 from app.database import Base
 from app.config import DATABASE_URL
+from app.services.chess import models as chess_models  # noqa: F401  Register chess tables in Base.metadata.
 
 config = context.config
 

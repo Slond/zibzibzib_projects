@@ -527,7 +527,7 @@ async def init_db():
         root = Path(__file__).resolve().parents[1]
         config = Config(str(root / "alembic.ini"))
         config.set_main_option("script_location", str(root / "migrations"))
-        command.upgrade(config, "head")
+        command.upgrade(config, "heads")
 
     await asyncio.to_thread(upgrade)
 
