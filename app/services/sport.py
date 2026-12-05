@@ -208,7 +208,7 @@ class TrainingSession(StrictModel):
 class Preferences(StrictModel):
     goal: str = Field(default="Регулярность и сила", min_length=1, max_length=80)
     time: str = Field(default="19:00", pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
-    days: list[Annotated[int, Field(ge=0, le=6)]] = Field(default_factory=lambda: [1, 3, 5], min_length=0, max_length=7)
+    days: list[Annotated[int, Field(ge=0, le=6)]] = Field(default_factory=list, min_length=0, max_length=7)
 
     week: dict[Annotated[str, Field(pattern=r"^[0-6]$")], TemplateID] | None = None
     scheduleStart: Day | None = None
@@ -315,7 +315,7 @@ class SportUpdate(StrictModel):
 
 
 def empty_workspace():
-    return upgrade_workspace(SportState().model_dump(exclude_none=True))
+    return SportState(preferences=Preferences(week={})).model_dump(exclude_none=True)
 
 
 # The old program was fixed in JavaScript. These defaults preserve its exact
@@ -346,22 +346,34 @@ def default_templates():
 
 
 def upgrade_workspace(document):
-    """Enrich a legacy document without overwriting any user value or DB revision.
+    """Normalize legacy journals without persisting changes or modifying saved sessions.
 
-    Plans belong to dated sessions. Editing a reusable workout afterwards cannot
-    alter previous prescriptions or results. Undo keeps its own historical copy.
+    Old journals can refer to built-in templates without storing their definitions.
+    Keep those still in use and remove the unused, unedited starters.
     """
     result = deepcopy(document)
     result.setdefault("exercises", {})
     result.setdefault("exerciseOverrides", {})
     result.setdefault("deletedTemplates", [])
-    result["templates"] = {key: value for key, value in
-                           {**default_templates(), **result.get("templates", {})}.items()
-                           if key not in result["deletedTemplates"]}
+    defaults = default_templates()
+    templates = {**defaults, **result.get("templates", {})}
+    archived = set(result["deletedTemplates"])
     preferences = result["preferences"]
     if preferences.get("week") is None:
         preferences["week"] = {str(day): "upper" if day == 1 else "lower"
                                for day in preferences["days"]}
+    week = preferences["week"]
+    used_templates = {session[key] for session in result["sessions"].values()
+                      for key in ("template", "originalTemplate")}
+    if (week != {"1": "upper", "3": "lower", "5": "lower"}
+            or preferences.get("scheduleStart") or preferences.get("scheduleEnd")):
+        used_templates.update(week.values())
+    result["templates"] = {
+        key: plan for key, plan in templates.items()
+        if key not in archived and (key in used_templates or plan != defaults.get(key))
+    }
+    preferences["week"] = {day: key for day, key in week.items() if key in result["templates"]}
+    preferences["days"] = [day for day in preferences["days"] if str(day) in preferences["week"]]
     for session in result["sessions"].values():
         if not session.get("plan"):
             plan = deepcopy(result["templates"][session["template"]])

@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from app.services.sport import ExerciseDefinition, SportState, empty_workspace, upgrade_workspace
+from app.services.sport import ExerciseDefinition, SportState, default_templates, empty_workspace, upgrade_workspace
 from app.services.sport_catalog import SHARED_EXERCISES
 from app.services.sport_media import video_url
 from scripts.build_sport_catalog import LEGACY, build
@@ -28,7 +28,7 @@ def test_shared_catalog_is_translated_unique_and_preserves_legacy_ids():
         urls.add(record['sourceUrl'])
         assert key == LEGACY.get(record['sourceUrl'].rsplit('/',1)[-1], key)
     assert set(LEGACY.values()) <= SHARED_EXERCISES.keys()
-    lower = empty_workspace()['templates']['lower']
+    lower = default_templates()['lower']
     assert [e['id'] for e in lower['exercises']] == ['front','press','rdl','curl','calf']
     # Runtime references only bundled data; the ignored crawl directory is not required.
     artifact = Path(__file__).resolve().parents[1] / 'app/catalogs/sport_exercises.json'

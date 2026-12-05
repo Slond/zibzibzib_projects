@@ -47,6 +47,8 @@ async def check():
         shared_id=next(key for key,row in boot['catalog'].items() if 'One Leg Dumbbell Squat' in row['en'])
         initial=(await a.get('/sport/api/state')).json()
         assert initial['today']==today() and initial['revision']==0 and initial['state']['sessions']=={}
+        assert initial['state']['templates']==boot['state']['templates']=={}
+        assert initial['state']['preferences']['week']=={} and initial['state']['preferences']['days']==[]
         doc=initial['state']; d=today()
         doc['sessions'][d]={'template':'home','originalTemplate':'lower','status':'partial','sets':{'squat':[{'weight':'0','reps':'12','done':True},{'weight':'','reps':'','done':False},{'weight':'','reps':'','done':False}]},'duration':18,'note':'Personal note <script>alert(1)</script>','revisions':['Зал → дом']}
         payload={'revision':0,'state':doc}
@@ -225,12 +227,45 @@ def test_legacy_program_upgrades_without_rewriting_workouts():
     assert SportState.model_validate(upgraded).sessions["2026-10-01"].template == "lower"
 
 
+def test_unused_starter_templates_disappear_from_existing_workspaces():
+    from copy import deepcopy
+    from app.services.sport import SportState, default_templates, empty_workspace, upgrade_workspace
+
+    fresh = empty_workspace()
+    assert fresh["templates"] == fresh["preferences"]["week"] == fresh["sessions"] == {}
+    assert fresh["preferences"]["days"] == []
+    assert upgrade_workspace(fresh) == fresh
+
+    legacy = empty_workspace()
+    legacy["templates"] = default_templates()
+    legacy["preferences"].update(days=[1, 3, 5], week={"1": "upper", "3": "lower", "5": "lower"})
+    assert upgrade_workspace(legacy) == fresh
+
+    edited = deepcopy(legacy)
+    edited["templates"]["upper"]["title"] = "Мой верх"
+    edited["sessions"]["2026-10-01"] = {
+        "template": "home", "originalTemplate": "home", "status": "planned", "sets": {},
+        "plan": deepcopy(edited["templates"]["home"]), "originalPlan": deepcopy(edited["templates"]["home"]),
+    }
+    upgraded = upgrade_workspace(edited)
+    assert set(upgraded["templates"]) == {"upper", "home"}
+    assert upgraded["templates"]["upper"]["title"] == "Мой верх"
+    assert upgraded["sessions"] == edited["sessions"]
+    assert upgraded["preferences"]["week"] == {"1": "upper"}
+    assert upgrade_workspace(upgraded) == upgraded
+    SportState.model_validate(upgraded)
+
+    legacy["preferences"].update(scheduleStart="2026-10-01", scheduleEnd="2026-10-31")
+    assert set(upgrade_workspace(legacy)["templates"]) == {"upper", "lower"}
+
+
 def test_exercise_catalog_and_future_template_changes():
     import copy
     import pytest
-    from app.services.sport import SportState, empty_workspace, refresh_future_workouts, upgrade_workspace
+    from app.services.sport import SportState, default_templates, empty_workspace, refresh_future_workouts, upgrade_workspace
 
     original = empty_workspace()
+    original["templates"] = default_templates()
     custom = {'name': 'Болгарские выпады <b>тест</b>', 'muscle': 'Ноги', 'equipment': 'Гантели',
               'instructions': 'Свой текст', 'sourceUrl': 'https://www.muscleandstrength.com/exercises/example.html'}
     original['exercises']['own_split'] = custom
