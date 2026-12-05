@@ -2,6 +2,7 @@ import {drawBoard, updateReviewBoard} from "./board.js?v=3";
 import {dateTicks, evaluationBar, evaluationChart, marks, moveGrade, notation, stepButton} from "./review.js?v=3";
 import {archiveBounds, nextOpeningSort, openingGroups, orderedOpenings} from "./tables.js?v=3";
 import {matchingOpeningMoves, theoryView} from "./opening.js?v=4";
+import {catalogResults, openingCatalogView} from "./opening-catalog.js?v=5";
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -26,6 +27,7 @@ const state = {
   offset: 0, data: null, games: null, plan: null, game: null, step: 0,
   variation: null, variationStep: -1, reviewPly: null, exercise: null, lesson: null, generation: 0, poll: null,
   ratingSpeed: "", openingSort: {key: "total", direction: -1}, expandedOpenings: [],
+  openingMode: "mine", catalogQuery: "", catalogOrder: "name", catalogPage: 0,
   openingFamily: null, dateFrom: "", dateTo: "", min_moves: "", max_moves: "", gameOrder: "date-desc",
   dateFilter: false, lines: [], branchChoice: null, theory: null, syncing: false,
 };
@@ -71,13 +73,15 @@ const speedName = name => modes[name] ?? name;
 const ratio = (value, total) => total ? Math.round(value / total * 100) + "%" : "—";
 const sum = values => Object.values(values).reduce((total, value) => total + value, 0);
 const percent = ({win = 0, draw = 0, loss = 0}) => ratio(win, win + draw + loss);
+const inOpeningCatalog = () => state.view === "openings" && state.openingMode === "catalog" && !state.theory;
+let openingCatalog, openingCatalogRequest, openingCatalogError;
 
 function renderHeader() {
   const [title, description] = titles[state.view];
-  $("intro").innerHTML = "<h1>" + title + '</h1><p class="intro-sub">' + description + "</p>";
+  $("intro").innerHTML = "<h1>" + title + '</h1>' + (inOpeningCatalog() ? "" : '<p class="intro-sub">' + description + "</p>");
   $("nav").innerHTML = navigation.map(([key, name]) => '<button type="button" class="nav-button" data-action="nav" data-value="' +
     key + '"' + (key === state.view ? ' aria-current="page"' : "") + ">" + name + "</button>").join("");
-  $("filters").innerHTML = state.profileId && !state.game && !state.exercise && !state.theory ?
+  $("filters").innerHTML = state.profileId && !state.game && !state.exercise && !state.theory && !inOpeningCatalog() ?
     '<div class="periods" aria-label="Период">' + periods.map(([key, label]) =>
       '<button class="tab" type="button" aria-pressed="' + (state.period === key && !(state.view === "games" && (state.dateFrom || state.dateTo))) + '" data-action="period" data-value="' + key + '">' + label + "</button>"
     ).join("") + "</div>" + select("speed", "Контроль времени", [["all", "Все контроли"], ...Object.entries(modes)], state.speed) : "";
@@ -199,6 +203,41 @@ function sortHeading(key, label) {
 }
 
 function openingView() {
+  const tabs = '<div class="segmented openings-tabs" aria-label="Разделы дебютов">' +
+    [["mine", "Мои дебюты"], ["catalog", "Все дебюты"]].map(([value, label]) =>
+      '<button type="button" class="tab" data-action="openings-mode" data-value="' + value +
+      '" aria-pressed="' + (state.openingMode === value) + '">' + label + '</button>'
+    ).join("") + '</div>';
+  if (inOpeningCatalog()) return tabs + openingCatalogView(openingCatalog, openingCatalogError, state, {html, button});
+  if (!state.profileId) return tabs + '<section class="panel">' + heading("Твой репертуар") +
+    '<p class="sub">Подключи профиль, чтобы увидеть статистику по сыгранным дебютам.</p><div class="toolbar">' +
+    button("Подключить профиль", "profile", "", "button") + '</div></section>';
+  if (!state.data) return tabs + empty("Загружаем статистику…");
+  return tabs + personalOpeningsView();
+}
+
+function loadOpeningCatalog(reload = false) {
+  if (openingCatalogRequest) return openingCatalogRequest;
+  if (openingCatalog && !reload) return;
+  openingCatalogError = "";
+  openingCatalogRequest = api("/opening-catalog").then(data => {
+    openingCatalog = data;
+  }).catch(error => {
+    if (openingCatalog && inOpeningCatalog()) alertMessage(error.message);
+    openingCatalogError = error.message;
+  }).finally(() => {
+    openingCatalogRequest = null;
+    if (inOpeningCatalog()) render();
+  });
+  return openingCatalogRequest;
+}
+
+function updateCatalogResults() {
+  const results = $("catalog-results");
+  if (openingCatalog && results) results.innerHTML = catalogResults(openingCatalog, state, {html, button});
+}
+
+function personalOpeningsView() {
   const rows = orderedOpenings(openingGroups(state.data.openings, state.color), state.openingSort);
   const numbers = row => [sum(row.slice), row.slice.win, row.slice.draw, row.slice.loss, percent(row.slice)]
     .map(value => "<td>" + (value ?? 0) + "</td>").join("");
@@ -413,10 +452,11 @@ function render() {
     oldBoard.chessboard && oldBoard.dataset.orientation === state.theory.orientation;
   const keepBoard = gameBoard || theoryBoard;
   if (!keepBoard) oldBoard?.chessboard?.destroy();
-  if (!state.profileId) {
+  if (!state.profileId && state.view !== "openings") {
     container.innerHTML = '<section class="panel">' + heading("Подключи шахматный профиль") +
       '<p class="sub">Понадобится ссылка на открытый профиль Chess.com или Lichess.</p><div class="toolbar">' +
-      button("Подключить профиль", "profile", "", "button") + "</div></section>";
+      button("Подключить профиль", "profile", "", "button") +
+      button("Все дебюты", "nav", "openings", "button outline") + "</div></section>";
   } else if (state.theory) {
     const study = state.theory;
     container.innerHTML = theoryView(study, {html, button});
@@ -475,8 +515,10 @@ function render() {
         }
       }
     }
+  } else if (state.view === "openings") {
+    container.innerHTML = openingView();
   } else if (state.data) {
-    container.innerHTML = {overview, openings: openingView, games: gameList, plan: planView}[state.view]();
+    container.innerHTML = {overview, games: gameList, plan: planView}[state.view]();
   } else {
     container.innerHTML = empty("Загружаем статистику…");
   }
@@ -497,7 +539,11 @@ function pieceColor(fen, square) {
 async function refresh({poll = false} = {}) {
   clearTimeout(state.poll);
   const generation = ++state.generation;
-  if (!state.profileId) return render();
+  const catalogReady = inOpeningCatalog() ? loadOpeningCatalog() : null;
+  if (!state.profileId) {
+    render();
+    return catalogReady;
+  }
   const prefix = "/profiles/" + state.profileId;
   const query = new URLSearchParams({period: state.period, speed: state.speed});
   const overviewQuery = new URLSearchParams(query);
@@ -525,7 +571,7 @@ async function refresh({poll = false} = {}) {
     else if (state.view === "plan" && !state.exercise) state.plan = detail;
     const replace = state.profiles.findIndex(profile => profile.id === data.profile.id);
     if (replace >= 0) state.profiles[replace] = data.profile;
-    if (poll && (state.theory || state.exercise || state.variation || state.branchChoice || document.activeElement?.matches("select, input") || $("profile-dialog").open)) renderProfile();
+    if (inOpeningCatalog() || (poll && (state.theory || state.exercise || state.variation || state.branchChoice || document.activeElement?.matches("select, input") || $("profile-dialog").open))) renderProfile();
     else render();
     if (["queued", "running"].includes(data.profile.sync_state) || data.summary.pending || ["queued", "running"].includes(state.game?.analysis_state)) {
       state.poll = setTimeout(() => refresh({poll: true}), 8000);
@@ -536,10 +582,12 @@ async function refresh({poll = false} = {}) {
       state.poll = setTimeout(() => refresh({poll: true}), 12000);
     }
   }
+  return catalogReady;
 }
 
 const filters = ["profileId", "view", "period", "speed", "color", "result", "brilliant", "opening", "eco", "offset", "lesson", "chart",
-  "ratingSpeed", "openingSort", "expandedOpenings", "openingFamily", "dateFrom", "dateTo", "min_moves", "max_moves", "gameOrder", "dateFilter"];
+  "ratingSpeed", "openingSort", "expandedOpenings", "openingFamily", "dateFrom", "dateTo", "min_moves", "max_moves", "gameOrder", "dateFilter",
+  "openingMode", "catalogQuery", "catalogOrder", "catalogPage"];
 history.scrollRestoration = "manual";
 
 function snapshot(depth) {
@@ -563,7 +611,8 @@ function saveHistory(push = false) {
     current.depth = depth + 1;
     current.scroll = 0;
   }
-  const section = state.game ? "game-" + state.game.id : state.exercise ? "exercise" : state.theory ? "theory" : state.view;
+  const section = state.game ? "game-" + state.game.id : state.exercise ? "exercise" : state.theory ? "theory" :
+    inOpeningCatalog() ? "opening-catalog" : state.view;
   const hash = section === "overview" ? "" : "#" + section;
   history[push ? "pushState" : "replaceState"](current, "", location.pathname + (state.game ? "?game=" + state.game.id : "") + hash);
 }
@@ -571,6 +620,7 @@ function saveHistory(push = false) {
 async function arriveAt(view, push = true) {
   Object.assign(state, {view, game: null, exercise: null, theory: null, variation: null, reviewPly: null,
     opening: null, eco: null, openingFamily: null, offset: 0, lines: [], branchChoice: null});
+  if (view === "openings" && !state.profileId) state.openingMode = "catalog";
   if (push) saveHistory(true);
   render();
   window.scrollTo(0, 0);
@@ -644,8 +694,13 @@ async function openExample(value, exercise, {push = true, solved = false, reveal
   if (push) window.scrollTo(0, 0);
 }
 
+function canRestore(saved) {
+  return saved?.chess && (state.profiles.some(profile => profile.id === saved.filters.profileId) ||
+    (saved.filters.profileId == null && saved.filters.view === "openings"));
+}
+
 async function restore(saved) {
-  if (!saved?.chess || !state.profiles.some(profile => profile.id === saved.filters.profileId)) return;
+  if (!canRestore(saved)) return;
   const changed = saved.filters.profileId !== state.profileId;
   clearTimeout(state.poll);
   ++state.generation;
@@ -654,7 +709,10 @@ async function restore(saved) {
   if (saved.theory) await openTheory(saved.theory.request, {...saved.theory, push: false});
   else if (saved.game) await openGame(saved.game, {...saved, push: false});
   else if (saved.example) await openExample(saved.example, true, {...saved, push: false});
-  else await refresh();
+  else {
+    render();
+    await refresh();
+  }
   window.scrollTo(0, saved.scroll ?? 0);
 }
 
@@ -664,7 +722,8 @@ async function openTheory(request, {path, cursor, current, orientation, push = t
   const query = new URLSearchParams({family: request.family, period: state.period, speed: state.speed, color: request.color ?? state.color});
   if (request.variation) query.set("variation", request.variation);
   if (request.eco) query.set("eco", request.eco);
-  const data = await api("/profiles/" + state.profileId + "/opening-study?" + query);
+  const prefix = state.profileId ? "/profiles/" + state.profileId : "";
+  const data = await api(prefix + "/opening-study?" + query);
   if (generation !== state.generation) return;
   const chosen = current === undefined ? data.selected : current;
   const line = path ?? data.lines[chosen]?.moves ?? [];
@@ -989,6 +1048,22 @@ const actions = {
     saveHistory(true);
     await refresh();
   },
+  "openings-mode": value => {
+    if (state.openingMode === value) return;
+    state.openingMode = value;
+    saveHistory(true);
+    render();
+    if (inOpeningCatalog()) return loadOpeningCatalog();
+    if (state.profileId && !state.data) return refresh();
+  },
+  "catalog-reload": () => loadOpeningCatalog(true),
+  "catalog-study": value => openTheory(JSON.parse(value)),
+  "catalog-page": value => {
+    state.catalogPage = Number(value);
+    $("catalog-search").scrollIntoView?.({block: "nearest"});
+    saveHistory();
+    updateCatalogResults();
+  },
   "theory-family": family => openTheory({family}),
   "theory-variant": index => {
     const row = state.data.openings[Number(index)];
@@ -1113,6 +1188,13 @@ document.addEventListener("click", async event => {
 });
 
 document.addEventListener("change", event => {
+  if (event.target.id === "catalog-order") {
+    state.catalogOrder = event.target.value;
+    state.catalogPage = 0;
+    saveHistory();
+    updateCatalogResults();
+    return;
+  }
   if (event.target.dataset.theoryLine !== undefined && event.target.value !== "") {
     chooseTheoryLine(Number(event.target.value)).catch(error => alertMessage(error.message));
     return;
@@ -1136,6 +1218,14 @@ document.addEventListener("change", event => {
   state.offset = 0;
   saveHistory();
   refresh();
+});
+
+document.addEventListener("input", event => {
+  if (event.target.id !== "catalog-search") return;
+  state.catalogQuery = event.target.value;
+  state.catalogPage = 0;
+  saveHistory();
+  updateCatalogResults();
 });
 
 $("profile-form").addEventListener("submit", async event => {
@@ -1210,9 +1300,14 @@ try {
     await openGame(Number(linkedGame), {push: false});
     saveHistory();
     await syncProfile();
-  } else if (saved?.chess && state.profiles.some(item => item.id === saved.filters.profileId)) {
+  } else if (canRestore(saved)) {
     await restore(saved);
     await syncProfile();
+  } else if (location.hash === "#opening-catalog") {
+    state.profileId = profile?.id ?? null;
+    state.openingMode = "catalog";
+    await arriveAt("openings", false);
+    saveHistory();
   } else if (profile) {
     await choose(profile.id);
   } else {

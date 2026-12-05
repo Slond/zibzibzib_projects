@@ -27,6 +27,20 @@ from .tactics import coaching_evidence, evidence_text
 BOOK = Path("data/chess-opening-catalog.tsv")
 BOOK_SOURCE = "https://raw.githubusercontent.com/lichess-org/chess-openings/master/"
 logger = logging.getLogger(__name__)
+FAMILY_LABELS = {
+    "carokanndefense": "Защита Каро–Канн",
+    "siciliandefense": "Сицилианская защита",
+    "italiangame": "Итальянская партия",
+    "frenchdefense": "Французская защита",
+    "queensgambit": "Ферзевый гамбит",
+    "ruylopez": "Испанская партия",
+    "petrovdefense": "Русская партия",
+    "philidordefense": "Защита Филидора",
+    "scandinaviandefense": "Скандинавская защита",
+    "londonsystem": "Лондонская система",
+    "kingsindiandefense": "Староиндийская защита",
+    "englishopening": "Английское начало",
+}
 
 
 def san_game(sequence, board=None):
@@ -66,7 +80,8 @@ def family_key(name):
 
 
 def name_key(name):
-    return re.sub(r"[^a-z0-9]+", " ", name.casefold().replace("defence", "defense").replace("'", "")).strip()
+    normalized = name.casefold().replace("defence", "defense").replace("'", "").replace("’", "")
+    return re.sub(r"[\W_]+", " ", normalized).strip()
 
 
 @lru_cache(maxsize=1)
@@ -74,23 +89,39 @@ def load_catalog(stamp):
     source = defaultdict(list)
     for family, name, eco, sequence, note in LESSONS:
         board = san_game(sequence)
-        source[family_key(family)].append(describe_line(board, name=name, eco=eco, note=note, source="lesson"))
+        line = describe_line(board, name=name, eco=eco, note=note, source="lesson")
+        source[family_key(family)].append({**line, "family": opening_family(family)})
     if stamp is not None:
         with BOOK.open(encoding="utf-8", newline="") as file:
             for row in csv.DictReader(file, delimiter="\t"):
                 game = read_pgn(row["pgn"])
                 if game and not game.errors:
                     board = game.end().board()
-                    source[family_key(row["name"])].append(describe_line(board, name=row["name"], eco=row["eco"]))
+                    line = describe_line(board, name=row["name"], eco=row["eco"])
+                    source[family_key(row["name"])].append({**line, "family": opening_family(row["name"])})
     return source
 
 
-def catalog():
+def book_stamp():
     try:
-        stamp = BOOK.stat().st_mtime_ns
+        return BOOK.stat().st_mtime_ns
     except FileNotFoundError:
-        stamp = None
-    return load_catalog(stamp)
+        return None
+
+
+@lru_cache(maxsize=1)
+def catalog_listing(stamp):
+    families = []
+    for key, lines in load_catalog(stamp).items():
+        family = lines[0]["family"]
+        variations = {}
+        for line in lines:
+            variations.setdefault((name_key(line["name"]), line["eco"]), {
+                "name": line["name"], "eco": line["eco"],
+            })
+        families.append({"name": family, "label": FAMILY_LABELS.get(key, family),
+                         "variations": sorted(variations.values(), key=lambda row: (row["eco"], row["name"]))})
+    return {"families": families, "complete": stamp is not None}
 
 
 async def import_catalog():
@@ -140,11 +171,7 @@ def indexed_family(family, stamp):
 
 
 def known_moves(family, board):
-    try:
-        stamp = BOOK.stat().st_mtime_ns
-    except FileNotFoundError:
-        stamp = None
-    return list(indexed_family(family_key(family), stamp).get(board.epd(), {}).values())
+    return list(indexed_family(family_key(family), book_stamp()).get(board.epd(), {}).values())
 
 
 def example_traps(family):
@@ -249,9 +276,13 @@ async def study(session, where, family, variation, eco):
         *where, ChessGame.variant == "standard",
     ).order_by(ChessGame.played_at.desc(), ChessGame.id.desc()).limit(200)
     rows = (await session.execute(query)).all()
+    return await asyncio.to_thread(book_study, family, variation, eco, rows)
+
+
+def book_study(family, variation, eco, rows=()):
     key = family_key(family)
-    archive_lines, errors, reached = await asyncio.to_thread(archive_study, rows)
-    book = await asyncio.to_thread(catalog)
+    archive_lines, errors, reached = archive_study(rows)
+    book = load_catalog(book_stamp())
     lines = list(book.get(key, ()))
     if not lines and eco:
         target = name_key(family)

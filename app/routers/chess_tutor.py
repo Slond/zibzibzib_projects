@@ -139,6 +139,22 @@ async def overview(profile_id: int, period: Period = "month", speed: Speed = "al
         }
 
 
+@router.get("/api/opening-catalog")
+async def opening_catalog(user=Depends(require_user)):
+    return await asyncio.to_thread(opening_theory.catalog_listing, opening_theory.book_stamp())
+
+
+@router.get("/api/opening-study")
+async def catalog_study(
+    family: str = Query(min_length=1, max_length=180), variation: str | None = Query(None, max_length=180),
+    eco: str | None = Query(None, max_length=4), user=Depends(require_user),
+):
+    study = await asyncio.to_thread(opening_theory.book_study, family, variation, eco)
+    if not study["lines"]:
+        raise HTTPException(404, "Дебют не найден в каталоге.")
+    return study
+
+
 @router.get("/api/profiles/{profile_id}/opening-study")
 async def opening_study(
     profile_id: int, family: str = Query(min_length=1, max_length=180),

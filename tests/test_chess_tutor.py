@@ -316,3 +316,32 @@ def test_opening_engine_compares_the_deliberately_bad_move():
     assert result["comparison"]["score"]["mate"] == 1
     assert result["comparison"]["line"][-1]["san"] == "Nd6#"
     assert result["comparison"]["loss"] > 24
+
+
+def test_catalog_includes_unplayed_openings_and_selects_named_lines(tmp_path, monkeypatch):
+    from app.services.chess import opening_theory as theory
+
+    book = tmp_path / "catalog.tsv"
+    monkeypatch.setattr(theory, "BOOK", book)
+    fallback = theory.catalog_listing(theory.book_stamp())
+    assert not fallback["complete"]
+    assert any(family["label"] == "Защита Каро–Канн" for family in fallback["families"])
+    book.write_text(
+        "eco\tname\tpgn\nB02\tAlekhine Defense\t1. e4 Nf6\n"
+        "B02\tAlekhine Defense: Scandinavian Variation\t1. e4 Nf6 2. Nc3 d5\n"
+        "B02\tAlekhine Defense: Scandinavian Variation\t1. Nc3 Nf6 2. e4 d5\n",
+        encoding="utf-8",
+    )
+    listing = theory.catalog_listing(theory.book_stamp())
+    assert listing["complete"]
+    alekhine = next(family for family in listing["families"] if family["name"] == "Alekhine Defense")
+    assert len(alekhine["variations"]) == 2
+    for family, name, eco, last_move in (
+        ("Alekhine Defense", "Alekhine Defense: Scandinavian Variation", "B02", "d7d5"),
+        ("Caro–Kann Defense", "Вариант с продвижением", "B12", "f1e2"),
+    ):
+        study = theory.book_study(family, name, eco)
+        assert study["sample"] == 0
+        selected = study["lines"][study["selected"]]
+        assert selected["name"] == name
+        assert selected["moves"][-1] == last_move
