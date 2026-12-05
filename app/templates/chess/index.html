@@ -16,13 +16,16 @@
 <body data-cm-board="{{ 'true' if has_cm_board else 'false' }}">
 <header class="top">
   <div class="shell">
-    <a class="brand brand-link" href="/"><span class="brand-mark" aria-hidden="true">♞</span>Шахматный тьютор</a>
+    <div class="brand-group">
+      <a class="site-back" href="/">‹ Назад к дэшборду</a>
+      <a class="brand brand-link" href="/chess" data-action="nav" data-value="overview"><span class="brand-mark" aria-hidden="true">♞</span>Шахматный тьютор</a>
+    </div>
     <nav id="nav" aria-label="Разделы"></nav>
     <button class="profile" type="button" data-action="profile"><span class="avatar" aria-hidden="true">♙</span><span class="profile-copy"><strong id="profile-name">Подключить профиль</strong><small id="profile-source">Chess.com или Lichess</small></span></button>
   </div>
 </header>
 <main class="shell">
-  <div class="page-intro"><div id="intro"><h1>Твоя игра в цифрах</h1></div></div>
+  <div class="page-intro"><div id="intro"><h1>Твоя игра в цифрах</h1></div><div id="sync-action"></div></div>
   <div id="banner" class="status" role="status" hidden></div>
   <div id="notice" class="error" role="alert" hidden></div>
   <div class="filters" id="filters"></div>

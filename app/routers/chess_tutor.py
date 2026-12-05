@@ -15,6 +15,7 @@ from app.database import async_session
 from app.services.chess import insights
 from app.services.chess.archive import profile_from_url
 from app.services.chess.models import ChessGame, ChessProfile
+from app.services.chess.tactics import refresh_legacy_evidence
 
 router = APIRouter(prefix="/chess", tags=["chess"])
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "templates")
@@ -134,7 +135,7 @@ async def training(profile_id: int, period: Period = "month", speed: Speed = "al
 async def games(
     profile_id: int, period: Period = "month", speed: Speed = "all", color: Color = "all", result: Result = "all",
     opening: str | None = Query(None, max_length=180), eco: str | None = Query(None, max_length=4),
-    limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0), brilliant: bool = False,
     user=Depends(require_user),
 ):
     async with async_session() as session:
@@ -144,6 +145,8 @@ async def games(
             where.append(ChessGame.color == color)
         if result != "all":
             where.append(ChessGame.result == result)
+        if brilliant:
+            where.append(insights.brilliant_moves() > 0)
         if opening is not None:
             where.append(ChessGame.opening == opening)
         if eco is not None:
@@ -179,11 +182,15 @@ async def download_archive(
 async def game(game_id: int, user=Depends(require_user)):
     async with async_session() as session:
         record = await owned_game(session, user.id, game_id)
+        positions = insights.positions(record.pgn) if record.variant in {"standard", "chess960"} else []
+        analysis = json.loads(record.analysis) if record.analysis else None
+        if analysis and analysis.get("version", 1) < 2:
+            for move in analysis["observations"]:
+                move["evidence"] = refresh_legacy_evidence(move, positions)
         return {
             "id": record.id, "opponent": record.opponent, "color": record.color, "result": record.result,
             "speed": record.speed, "opening": record.opening, "analysis_state": record.analysis_state, "url": record.url,
-            "positions": insights.positions(record.pgn) if record.variant in {"standard", "chess960"} else [],
-            "analysis": json.loads(record.analysis) if record.analysis else None,
+            "positions": positions, "analysis": analysis,
         }
 
 

@@ -10,7 +10,7 @@ from sqlalchemy import case, func, select
 
 from app.database import utcnow
 
-from .analysis import THEMES
+from .tactics import THEMES, refresh_legacy_evidence
 from .archive import read_pgn
 from .models import ChessGame
 
@@ -47,10 +47,15 @@ def counts():
     return {key: 0 for key in ("win", "draw", "loss", "unknown")}
 
 
+def brilliant_moves():
+    return func.coalesce(func.json_extract(ChessGame.analysis, "$.grades.brilliant"), 0)
+
+
 PUBLIC = (
     ChessGame.id, ChessGame.played_at, ChessGame.url, ChessGame.speed, ChessGame.variant,
     ChessGame.color, ChessGame.result, ChessGame.opponent, ChessGame.rating, ChessGame.rated,
     ChessGame.time_control, ChessGame.opening, ChessGame.eco, ChessGame.plies, ChessGame.analysis_state,
+    brilliant_moves().label("brilliant"),
 )
 
 
@@ -131,13 +136,15 @@ async def timeline(session, where, period, speed):
 
 async def plan(session, where):
     aggregates = {}
-    records = await session.stream(select(ChessGame.id, func.json_extract(ChessGame.analysis, "$.observations")).where(
+    records = await session.stream(select(ChessGame.id, func.json_extract(ChessGame.analysis, "$.version"),
+        func.json_extract(ChessGame.analysis, "$.observations")).where(
         *where, ChessGame.analysis_state == "ready",
     ).order_by(ChessGame.played_at.desc()).execution_options(yield_per=50))
-    async for game_id, raw in records:
+    async for game_id, version, raw in records:
         themes_seen = set()
         for move in json.loads(raw):
-            for evidence in move["evidence"]:
+            facts = move["evidence"] if (version or 1) >= 2 else refresh_legacy_evidence(move)
+            for evidence in facts:
                 key = evidence["theme"]
                 name, rule = THEMES[key]
                 group = aggregates.setdefault(key, {
@@ -152,8 +159,8 @@ async def plan(session, where):
                 if evidence["kind"] in {"allowed", "missed"}:
                     group[evidence["kind"]] += 1
                 example = {
-                    "game_id": game_id, "step": evidence["step"], "text": evidence["text"],
-                    "kind": evidence["kind"], "weight": move["loss"], "exercise": bool(evidence["line"] and evidence["kind"] == "missed"),
+                    "game_id": game_id, "ply": move["ply"], "text": evidence["text"],
+                    "kind": evidence["kind"], "weight": move["loss"], "exercise": bool(evidence["line"]),
                 }
                 group["examples"] = sorted(
                     [*group["examples"], example], key=lambda item: item["weight"], reverse=True
@@ -166,9 +173,10 @@ def positions(pgn):
     if not game:
         return []
     board = game.board()
-    result = [{"fen": board.fen(), "san": None, "uci": None}]
+    result = [{"fen": board.fen(), "san": None, "uci": None, "turn": board.turn, "number": board.fullmove_number}]
     for move in game.mainline_moves():
         san = board.san(move)
+        turn, number = board.turn, board.fullmove_number
         board.push(move)
-        result.append({"fen": board.fen(), "san": san, "uci": move.uci()})
+        result.append({"fen": board.fen(), "san": san, "uci": move.uci(), "turn": turn, "number": number})
     return result

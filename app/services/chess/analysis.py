@@ -8,22 +8,11 @@ import chess
 import chess.engine
 
 from .archive import read_pgn
+from .tactics import VALUES, coaching_evidence
 
 ENGINE = os.getenv("CHESS_STOCKFISH", "stockfish")
 BASE_NODES = int(os.getenv("CHESS_BASE_NODES", "25000"))
 DEEP_NODES = int(os.getenv("CHESS_DEEP_NODES", "125000"))
-PIECE_NAMES = {
-    chess.PAWN: "пешка", chess.KNIGHT: "конь", chess.BISHOP: "слон",
-    chess.ROOK: "ладья", chess.QUEEN: "ферзь", chess.KING: "король",
-}
-VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
-THEMES = {
-    "fork": ("Вилки", "Проверь шахи и ходы, которые одновременно атакуют две фигуры."),
-    "hanging": ("Фигуры под боем", "Перед ходом проверь взятия соперника и защиту атакованных фигур."),
-    "pin": ("Связки", "Проверь линии на короля. Фигура перед ним может потерять возможность уйти."),
-    "mate": ("Матовые угрозы", "Проверь шахи обеих сторон и доступные поля отхода короля."),
-    "clock": ("Цейтнот", "Сравни ошибки при малом остатке времени и с запасом времени."),
-}
 
 
 def expected(info: dict, color: chess.Color, ply: int) -> float:
@@ -72,44 +61,6 @@ def material(board: chess.Board, color: chess.Color) -> int:
         value * (len(board.pieces(piece, color)) - len(board.pieces(piece, not color)))
         for piece, value in VALUES.items()
     )
-
-
-def motifs(board: chess.Board, pv: list[chess.Move]) -> list[dict]:
-    """Describe board facts for the principal move, in its own side's perspective."""
-    if not pv:
-        return []
-    move = pv[0]
-    side = board.turn
-    piece = board.piece_type_at(move.from_square)
-    captured = board.piece_type_at(move.to_square)
-    position = board.copy(stack=False)
-    position.push(move)
-    name = chess.square_name
-    found = []
-    if position.is_checkmate():
-        found.append({"theme": "mate", "text": f"Ход на {name(move.to_square)} ставит мат."})
-    if piece in {chess.PAWN, chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN}:
-        targets = [
-            square for square in position.attacks(move.to_square)
-            if position.color_at(square) == (not side)
-            and position.piece_type_at(square) in {chess.KING, chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT}
-        ]
-        if len(targets) >= 2:
-            squares = ", ".join(name(square) for square in targets)
-            found.append({"theme": "fork", "text": f"Фигура на {name(move.to_square)} атакует цели на {squares}."})
-    if captured in {chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN} and piece != chess.KING:
-        recaptured = len(pv) > 1 and pv[1].to_square == move.to_square
-        if not recaptured or VALUES[captured] > VALUES.get(piece, 0):
-            found.append({"theme": "hanging", "text": f"Первый ход забирает фигуру на {name(move.to_square)}."})
-    for square in position.attacks(move.to_square):
-        if position.color_at(square) != (not side) or position.piece_type_at(square) == chess.KING:
-            continue
-        if piece in {chess.BISHOP, chess.ROOK, chess.QUEEN} and position.is_pinned(not side, square) and (
-            not board.is_pinned(not side, square) and move.to_square in position.pin(not side, square)
-        ):
-            found.append({"theme": "pin", "text": f"Ход связывает фигуру на {name(square)} с её королём."})
-            break
-    return found
 
 
 def possible_sacrifice(board: chess.Board, move: chess.Move, reply: list[chess.Move]) -> bool:
@@ -173,15 +124,9 @@ async def review_game(engine, pgn: str, color: str) -> dict:
                 response = line_steps(after_position, played.get("pv", [])[1:])
                 evidence = []
                 if assessment in {"inaccuracy", "mistake", "blunder"}:
-                    for kind, root, line in (("missed", position, best_line), ("allowed", after_position, played.get("pv", [])[1:])):
-                        if kind == "missed" and line and line[0] == move:
-                            continue
-                        for fact in motifs(root, line):
-                            evidence.append({
-                                **fact, "kind": kind, "fen": root.fen(),
-                                "step": ply - 1 if kind == "missed" else ply,
-                                "line": line_steps(root, line),
-                            })
+                    if best_line and best_line[0] != move:
+                        evidence.extend(coaching_evidence("missed", position, steps, ply - 1))
+                    evidence.extend(coaching_evidence("allowed", after_position, response, ply))
                     clock = node.clock()
                     if clock is not None and clock <= 15:
                         evidence.append({
@@ -205,7 +150,7 @@ async def review_game(engine, pgn: str, color: str) -> dict:
             grades[assessment] += 1
         evaluation.append(display_eval(after, chess.WHITE))
         position, before = after_position, after
-    return {"engine": engine.id.get("name", "Stockfish"), "version": 1, "scores": evaluation, "observations": observations, "grades": grades}
+    return {"engine": engine.id.get("name", "Stockfish"), "version": 2, "scores": evaluation, "observations": observations, "grades": grades}
 
 
 async def start_engine():

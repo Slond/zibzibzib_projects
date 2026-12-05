@@ -1,4 +1,5 @@
 import {drawBoard, updateReviewBoard} from "./board.js";
+import {dateTicks, evaluationChart, marks, moveGrade, notation, stepButton} from "./review.js";
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -19,9 +20,10 @@ const titles = {
 };
 const state = {
   profiles: [], profileId: null, view: "overview", period: "month", speed: "all",
-  color: "all", result: "all", opening: null, eco: null, chart: "rating",
+  color: "all", result: "all", brilliant: "false", opening: null, eco: null, chart: "rating",
   offset: 0, data: null, games: null, plan: null, game: null, step: 0,
-  variation: null, variationStep: 0, exercise: null, lesson: null, generation: 0, poll: null,
+  variation: null, variationStep: -1, reviewPly: null, exercise: null, lesson: null, generation: 0, poll: null,
+  syncing: false,
 };
 
 async function api(path, payload) {
@@ -86,6 +88,9 @@ function renderProfile() {
   )).join("");
   const banner = $("banner");
   banner.hidden = !p;
+  const busy = p && (state.syncing || ["queued", "running"].includes(p.sync_state));
+  $("sync-action").innerHTML = p ? '<button type="button" class="button" data-action="sync"' +
+    (busy ? ' disabled' : '') + '>Загрузить новые партии</button>' : "";
   if (!p) return;
   const s = state.data?.summary;
   const messages = {
@@ -96,9 +101,7 @@ function renderProfile() {
   };
   banner.innerHTML = '<div class="status-top"><span>' + html([p.sync_error ?? messages[p.sync_state],
     s?.pending ? "В анализе за период: " + s.pending + "." : "", s?.errors ? "Ошибок анализа: " + s.errors + "." : "",
-    s?.skipped ? "Без анализа движком: " + s.skipped + "." : ""].filter(Boolean).join(" ")) + "</span>" +
-    (["ready", "error"].includes(p.sync_state) ? button(p.sync_state === "error" ? "Повторить импорт" : "Обновить архив", "sync") : "") +
-    "</div>";
+    s?.skipped ? "Без анализа движком: " + s.skipped + "." : ""].filter(Boolean).join(" ")) + "</span></div>";
 }
 
 function card(label, value, help) {
@@ -112,10 +115,10 @@ function graph(points, label, maxPoints = 150) {
     i % Math.ceil(points.length / (maxPoints - 1)) === 0 || i === points.length - 1);
   const stamps = sample.map(row => Date.parse(row.time.length === 7 ? row.time + "-01T00:00:00Z" :
     row.time.length === 10 ? row.time + "T00:00:00Z" : row.time + ":00Z"));
-  return plot(sample.map(row => row.value), label, {stamps, start: sample[0].time, end: sample.at(-1).time});
+  return plot(sample.map(row => row.value), label, stamps);
 }
 
-function plot(values, label, {stamps, start, end} = {}) {
+function plot(values, label, stamps) {
   if (!values.length) return "";
   const low = Math.min(...values), high = Math.max(...values);
   const min = low === high ? low - 1 : low;
@@ -127,10 +130,14 @@ function plot(values, label, {stamps, start, end} = {}) {
   const path = "M" + coords.join(" L");
   const marks = [max, (max + min) / 2, min].map(value => '<line class="axis" x1="45" x2="584" y1="' + y(value) +
     '" y2="' + y(value) + '"/><text x="37" text-anchor="end" y="' + (y(value) + 4) + '">' + Math.round(value) + "</text>").join("");
-  return '<svg class="chart" viewBox="0 0 595 166" role="img" aria-label="' + html(label) + '">' + marks +
-    '<path class="series" d="' + path + '"/><circle cx="' + x(values.length - 1) + '" cy="' + y(values.at(-1)) +
-    '" r="4" fill="#355640"/>' + (start ? '<text x="45" y="158">' + html(start) + '</text><text x="584" y="158" text-anchor="end">' +
-      html(end) + "</text>" : "") + "</svg>";
+  const timeGrid = dateTicks(stamps).map(({fraction, label}) => {
+    const position = 45 + 539 * fraction;
+    const align = fraction === 0 ? "start" : fraction === 1 ? "end" : "middle";
+    return '<line class="axis" x1="' + position + '" x2="' + position + '" y1="10" y2="139"/>' +
+      '<text x="' + position + '" y="158" text-anchor="' + align + '">' + html(label) + "</text>";
+  }).join("");
+  return '<svg class="chart" viewBox="0 0 595 166" role="img" aria-label="' + html(label) + '">' + marks + timeGrid +
+    '<path class="series" d="' + path + '"/><circle cx="' + x(values.length - 1) + '" cy="' + y(values.at(-1)) + '" r="4" fill="#355640"/></svg>';
 }
 
 function overview() {
@@ -187,12 +194,13 @@ function gameList() {
   const {total, games} = state.games;
   return '<section class="panel">' + heading("Архив", fmt.format(total) + " партий") +
     '<div class="toolbar">' + colorFilter() + select("result", "Результат", [["all", "Все результаты"], ...Object.entries(results)], state.result) +
+    select("brilliant", "Фильтр по блестящим ходам", [["false", "Все ходы"], ["true", "Партии с !!"]], state.brilliant) +
     '<a class="button text" href="/chess/api/profiles/' + state.profileId + '/pgn?period=' + state.period +
     '&amp;speed=' + state.speed + '">Скачать PGN за период</a>' +
     (state.opening !== null ? button(state.opening + " ×", "clear-opening") : "") + "</div>" + (games.length ?
       '<div class="table-scroll"><table><thead><tr><th>Дата</th><th>Соперник и дебют</th><th>Контроль</th><th>Ходы</th><th>Результат</th><th></th></tr></thead><tbody>' +
       games.map(g => "<tr><td>" + dates.format(new Date(g.played_at)) + "</td><td><strong>" + html(g.opponent) + "</strong><br><small>" +
-        html(g.opening) + "</small></td><td>" + html(speedName(g.speed)) + "</td><td>" + Math.ceil(g.plies / 2) + "</td><td>" +
+        html(g.opening) + "</small>" + (g.brilliant ? ' <span class="pill" title="Блестящие ходы">!! ' + g.brilliant + "</span>" : "") + "</td><td>" + html(speedName(g.speed)) + "</td><td>" + Math.ceil(g.plies / 2) + "</td><td>" +
         html(results[g.result]) + "</td><td>" + button(g.analysis_state === "ready" ? "Разбор" : "Партия", "game", g.id, "button text") + "</td></tr>").join("") +
       "</tbody></table></div>" : empty("Нет партий с этими фильтрами.")) + '<div class="toolbar">' +
     (state.offset > 0 ? button("Предыдущая страница", "page", -25) : "") +
@@ -200,53 +208,58 @@ function gameList() {
 }
 
 function observation() {
-  const ply = state.step;
+  const ply = state.reviewPly ?? state.step;
   return state.game.analysis?.observations.find(move => move.ply === ply);
 }
 
-function evalValue({cp, mate, winning}) {
-  return cp === null ? (mate === 0 ? winning : Math.sign(mate)) * 1000 : Math.max(-1000, Math.min(1000, cp));
+function selectedPosition() {
+  if (!state.variation) return state.game.positions[state.step];
+  return state.variation.line[state.variationStep] ?? state.game.positions[state.variation.root];
 }
 
 function reviewView() {
   const game = state.game;
-  const current = game.positions[state.step];
   const obs = observation();
-  const score = game.analysis?.scores[state.step];
-  const evalText = score ? (score.mate === null ? (score.cp / 100).toFixed(2) : score.mate === 0 ? "Мат" : "Мат " + score.mate) : "";
-  const labels = {queued: "В очереди на анализ", running: "Идёт анализ", error: "Анализ прервался", skipped: "Запись партии есть в архиве. Анализ этой записи движком недоступен."};
   const positions = game.positions;
-  const currentPly = positions[state.step];
   const comments = game.analysis?.observations ?? [];
-  return '<section class="panel"><div class="detail-heading">' + button("К списку", "back") + "<div><h2>Партия с " + html(game.opponent) +
+  const labels = {queued: "В очереди на анализ", running: "Идёт анализ", error: "Анализ прервался", skipped: "Эта запись недоступна для анализа движком."};
+  const before = state.variation ? state.variationStep < 0 : state.step === 0;
+  const after = state.variation ? state.variationStep >= state.variation.line.length - 1 : state.step >= positions.length - 1;
+  const chartPly = state.variation ?
+    state.variation.chartPly + (state.variation.key === "played" ? state.variationStep + 1 : 0) : state.step;
+  const played = obs ? positions.slice(obs.ply, obs.ply + 6) : [];
+  function variationRow(key, label, moves) {
+    if (!moves.length) return "";
+    const selected = state.variation?.key === key;
+    return '<div class="variation-row">' + button(label, "variation", key, "button text") + '<div class="variation-moves">' +
+      moves.map((move, index) => '<button class="chip" type="button" data-action="variation-move" data-value="' + key + ":" + index +
+        '" aria-pressed="' + (selected && state.variationStep === index) + '">' + html(move.san) + "</button>").join("") +
+      "</div></div>";
+  }
+  return '<section class="panel review-panel"><div class="detail-heading">' + button("Назад", "back") + "<div><h2>Партия с " + html(game.opponent) +
     '</h2><p class="sub">' + html([game.opening, speedName(game.speed), results[game.result]].join(" · ")) + "</p></div></div>" +
-    '<div class="layout-review"><div class="board-spot" id="board"></div><div>' +
-    '<div class="toolbar"><a class="button text" href="' + html(game.url) + '" target="_blank" rel="noopener noreferrer">На платформе</a>' +
+    '<div class="layout-review"><div class="review-board-column"><div class="board-spot" id="board"></div>' +
+    '<div class="review-links"><a class="button text" href="' + html(game.url) + '" target="_blank" rel="noopener noreferrer">На платформе</a>' +
     '<a class="button text" href="/chess/api/games/' + game.id + '/pgn">Скачать PGN</a>' +
-    button("Развернуть доску", "rotate") + "</div>" +
-    (game.analysis ? '<p class="sub">' + html(game.analysis.engine) + (evalText ? " · Оценка за белых " + html(evalText) : "") + "</p>" :
-      "<p class=\"sub\">" + html(labels[game.analysis_state] ?? "") + "</p>" +
-      (game.analysis_state === "error" ? button("Повторить анализ", "retry", game.id) : "")) +
-    (current ? '<div class="toolbar">' + button("Предыдущий ход", "step", Math.max(0, state.step - 1)) +
-      button("Следующий ход", "step", Math.min(positions.length - 1, state.step + 1)) + "</div>" +
-      '<div class="moves review-scroll">' + positions.map((position, index) => button(
-        index ? position.san + (comments.find(item => item.ply === index)?.grade === "brilliant" ? " !!" : "") : "Начало", "step", index,
-        "chip" + (state.step === index ? " active-chip" : "")
-      )).join("") + '</div>' : empty("Пошаговая доска недоступна для этой записи.")) +
-    (comments.length ? '<div class="moves">' + comments.filter(move => move.grade !== "best").map(move =>
-      button(move.ply + ". " + move.san + " · " + grades[move.grade], "step", move.ply, "chip")).join("") + "</div>" : "") +
-    (state.variation ? '<div class="move-note"><strong>' + html(state.variation.label) + '</strong><div class="moves">' +
-      state.variation.line.map((move, index) => button(move.san, "variation-step", index, "chip")).join("") + "</div>" +
-      button("Вернуться к партии", "variation-back", "", "button text") + "</div>" : "") +
-    (obs ? '<div class="move-note"><strong>' + html(grades[obs.grade]) + "</strong><p>" + html(obs.text) + "</p>" +
-      (obs.loss ? "<p>Потеря ожидаемого результата: " + obs.loss + " п. п.</p>" : "") +
-      obs.evidence.map(item => "<p>" + html((item.kind === "allowed" ? "Ответ соперника. " : item.kind === "missed" ? "Лучший вариант. " : "") + item.text) + "</p>").join("") +
-      '<div class="moves">' + (obs.best.length ? button("Лучший вариант", "variation", "best", "chip") : "") +
-      (obs.response.length ? button("Ответ на сыгранный ход", "variation", "response", "chip") : "") + "</div></div>" : "") +
-    (currentPly && currentPly.san ? '<p class="sub">Полуход ' + state.step + ' · ' + html(currentPly.san) + "</p>" : "") +
-    "</div></div>" + (game.analysis ? '<div class="stats-chart">' + heading("Оценка по ходу партии") +
-    plot(game.analysis.scores.map(evalValue),
-      "Оценка Stockfish за белых в сантипешках") + "</div>" : "") + "</section>";
+    (positions.length ? button("Развернуть доску", "rotate", "", "button text") : "") +
+    '</div></div><div class="review-sidebar">' +
+    (obs ? '<div class="review-comment"><div><strong>' + html(obs.san) + '</strong> ' + moveGrade(obs.grade) + " " + html(marks[obs.grade]?.[1] ?? grades[obs.grade]) + '</div>' +
+      (obs.grade === "brilliant" ? '<p>' + html(obs.text) + '</p>' : "") +
+      (obs.evidence.length ? '<details><summary>Почему это важно</summary>' +
+        [...new Set(obs.evidence.map(item => item.text))].map(text => "<p>" + html(text) + "</p>").join("") + "</details>" : "") +
+      variationRow("played", "Ход партии", played) + variationRow("best", "Лучший вариант", obs.best) +
+      (obs.evidence.some(item => item.kind === "allowed") ? variationRow("response", "Сильный ответ", obs.response) : "") + '</div>' :
+      (!game.analysis ? '<div class="review-comment">' + html(labels[game.analysis_state] ?? "") +
+        (game.analysis_state === "error" ? button("Повторить анализ", "retry", game.id, "button text") : "") + "</div>" : "")) +
+    (positions.length ? notation(positions, comments, chartPly, html) : empty("Пошаговая доска недоступна для этой записи.")) +
+    evaluationChart(game.analysis?.scores, comments, chartPly, html) +
+    (positions.length ? '<div class="review-navigation">' +
+      stepButton("|‹", "К началу", "first", before) + stepButton("‹", "Предыдущий ход (←)", "previous", before) +
+      stepButton("›", "Следующий ход (→)", "next", after) + stepButton("›|", "К концу", "last", after) + '</div>' : "") +
+    (state.variation ? '<div class="review-variation-label">' + html(state.variation.label) + ' · ' +
+      (state.variationStep < 0 ? "начальная позиция" : html(selectedPosition().san)) +
+      ' ' + button("Вернуться к партии", "variation-back", "", "button text") + '</div>' : "") +
+    "</div></div></section>";
 }
 
 function planView() {
@@ -260,20 +273,29 @@ function planView() {
   return '<div class="grid"><section class="panel">' + heading("Приоритеты", state.data.summary.reviewed + " разобранных партий в выборке") +
     '<div class="lesson-list">' + cards + '</div></section><section class="panel">' + heading(active.name) +
     "<p>" + html(active.rule) + '</p><p class="sub">' + active.missed + " пропущенных возможностей · " + active.allowed +
-    " ответов соперника</p>" + active.examples.map((example, i) => '<div class="move-note"><p>' + html(example.text) + '</p><div class="moves">' +
-    button("Разобрать позицию", "example", active.key + ":" + i, "chip") +
-    (example.exercise ? button("Решить", "exercise", active.key + ":" + i, "chip") : "") + "</div></div>").join("") +
+    " ответов соперника</p>" + active.examples.map(example => {
+    const value = [example.game_id, example.ply, example.kind, active.key].join(":");
+    const label = example.kind === "allowed" ? "Найти ответ соперника" : example.kind === "missed" ? "Найти сильный ход" : "Разбор цейтнота";
+    return '<div class="move-note"><strong>' + label + '</strong><p>' +
+      html(example.exercise ? (example.kind === "allowed" ? "Позиция после твоего хода." : "Позиция перед твоим ходом.") : example.text) +
+      '</p><div class="moves">' + button("Разобрать позицию", "example", value, "chip") +
+      (example.exercise ? button("Решить", "exercise", value, "chip") : "") + "</div></div>";
+  }).join("") +
     "</section></div>";
 }
 
 function exerciseView() {
   const e = state.exercise;
   const title = e.fen.split(" ")[1] === "b" ? "Чёрные ходят" : "Белые ходят";
-  return '<section class="panel"><div class="detail-heading">' + button("К плану", "back") + "<h2>" + title + "</h2></div>" +
-    '<div class="layout-review"><div class="board-spot" id="board"></div><div><p>Найди первый ход из варианта Stockfish в позиции из твоей партии.</p>' +
-    '<div class="feedback" role="status" id="feedback">' + html(e.solved ? "Верно. " + e.line[0].san + " — первый ход варианта." : "Выбери фигуру и поле назначения.") +
-    '</div>' + (e.solved ? "" : '<form id="move-form" class="move-input"><input id="move-input" aria-label="Ход в координатах" class="dialog-input" placeholder="e2e4" maxlength="5"><button class="button outline">Проверить</button></form>') +
-    '<div class="toolbar">' + button("Подсказка", "hint") + button("Открыть партию", "exercise-review", e.game_id, "button text") + "</div></div></div></section>";
+  const instruction = e.kind === "allowed" ? "Найди сильнейший ответ соперника." : "Найди сильнейший ход в этой позиции.";
+  const promotion = e.promotion ? '<div class="toolbar" aria-label="Выбрать фигуру для превращения">' +
+    [["q", "Ферзь"], ["r", "Ладья"], ["b", "Слон"], ["n", "Конь"]].map(([type, name]) =>
+      button(name, "promote", type, "chip")).join("") + "</div>" : "";
+  return '<section class="panel"><div class="detail-heading">' + button("Назад", "back") + "<h2>" + title + "</h2></div>" +
+    '<div class="layout-review"><div class="board-spot" id="board"></div><div><p>' + instruction + '</p>' +
+    '<div class="feedback" role="status" id="feedback">' + html(e.solved ? "Верно: " + e.line[0].san + "." : "Выбери фигуру и поле назначения.") +
+    '</div>' + promotion + '<div class="toolbar">' + button("Подсказка", "hint") +
+    button("Показать партию", "exercise-review", e.game_id, "button text") + "</div></div></div></section>";
 }
 
 function render() {
@@ -281,6 +303,8 @@ function render() {
   renderProfile();
   const container = $("content");
   const oldBoard = $("board");
+  const oldScroll = container.querySelector(".notation-scroll");
+  const oldScrollTop = oldScroll?.scrollTop ?? 0;
   const keepBoard = state.game && oldBoard?.dataset.game === String(state.game.id) &&
     oldBoard.chessboard && oldBoard.dataset.orientation === state.orientation;
   if (!keepBoard) oldBoard?.chessboard?.destroy();
@@ -301,15 +325,27 @@ function render() {
     });
   } else if (state.game) {
     container.innerHTML = reviewView();
-    const entry = state.variation?.line[state.variationStep] ?? state.game.positions[state.step];
+    const entry = selectedPosition();
     const host = $("board");
-    const options = {orientation: state.orientation, highlight: entry?.uci, arrow: Boolean(state.variation)};
+    const options = {orientation: state.orientation, highlight: entry?.uci, arrow: Boolean(state.variation),
+      badge: state.variation ? "" : marks[state.game.analysis?.observations.find(move => move.ply === state.step)?.grade]?.[0]};
     if (entry && keepBoard) {
       host.replaceWith(oldBoard);
       updateReviewBoard(oldBoard, entry.fen, options);
     } else if (entry) {
       host.dataset.game = String(state.game.id);
       drawBoard(host, entry.fen, options);
+    }
+    const scroll = container.querySelector(".notation-scroll");
+    if (scroll) {
+      scroll.scrollTop = oldScrollTop;
+      const active = scroll.querySelector('[aria-current="step"]');
+      if (active) {
+        const box = active.getBoundingClientRect(), area = scroll.getBoundingClientRect();
+        if (box.top < area.top || box.bottom > area.bottom) {
+          scroll.scrollTop += box.top - area.top - (scroll.clientHeight - box.height) / 2;
+        }
+      }
     }
   } else if (state.data) {
     container.innerHTML = {overview, openings: openingView, games: gameList, plan: planView}[state.view]();
@@ -318,10 +354,14 @@ function render() {
   }
 }
 
-function pieceColor(fen, square) {
+function pieceAt(fen, square) {
   const file = "abcdefgh".indexOf(square[0]);
   const board = fen.split(" ")[0].replaceAll("/", "").replace(/[1-8]/g, value => ".".repeat(Number(value)));
-  const piece = board[(8 - Number(square[1])) * 8 + file];
+  return board[(8 - Number(square[1])) * 8 + file];
+}
+
+function pieceColor(fen, square) {
+  const piece = pieceAt(fen, square);
   if (!piece || piece === ".") return null;
   return piece === piece.toLowerCase() ? "black" : "white";
 }
@@ -335,7 +375,7 @@ async function refresh({poll = false} = {}) {
   const jobs = [api(prefix + "/overview?" + query)];
   if (!state.game && !state.exercise && state.view === "games") {
     const filtered = new URLSearchParams(query);
-    for (const key of ["color", "result", "offset", "opening", "eco"]) {
+    for (const key of ["color", "result", "offset", "opening", "eco", "brilliant"]) {
       if (state[key] !== null) filtered.set(key, state[key]);
     }
     jobs.push(api(prefix + "/games?" + filtered));
@@ -366,40 +406,148 @@ async function refresh({poll = false} = {}) {
   }
 }
 
-function choose(id) {
-  Object.assign(state, {profileId: id, data: null, plan: null, games: null, game: null, exercise: null,
-    variation: null, offset: 0, opening: null, eco: null, color: "all", result: "all", lesson: null, view: "overview"});
-  try { localStorage.setItem("chess-active-profile", String(id)); } catch {}
-  $("profile-dialog").close();
-  render();
-  return refresh();
+const filters = ["profileId", "view", "period", "speed", "color", "result", "brilliant", "opening", "eco", "offset", "lesson", "chart"];
+history.scrollRestoration = "manual";
+
+function snapshot(depth) {
+  return {
+    chess: true, depth, filters: Object.fromEntries(filters.map(key => [key, state[key]])),
+    game: state.game?.id, step: state.step, reviewPly: state.reviewPly, orientation: state.orientation,
+    example: state.exercise?.key, solved: Boolean(state.exercise?.solved), scroll: window.scrollY
+  };
 }
 
-async function openGame(id, step = 0) {
+function saveHistory(push = false) {
+  const depth = history.state?.chess ? history.state.depth : 0;
+  const current = snapshot(depth);
+  if (push) {
+    const previous = history.state;
+    if (previous?.chess) history.replaceState({...previous, scroll: window.scrollY}, "");
+    current.depth = depth + 1;
+    current.scroll = 0;
+  }
+  const section = state.game ? "game-" + state.game.id : state.exercise ? "exercise" : state.view;
+  const hash = section === "overview" ? "" : "#" + section;
+  history[push ? "pushState" : "replaceState"](current, "", location.pathname + location.search + hash);
+}
+
+async function arriveAt(view, push = true) {
+  Object.assign(state, {view, game: null, exercise: null, variation: null, reviewPly: null,
+    opening: null, eco: null, offset: 0});
+  if (push) saveHistory(true);
+  render();
+  window.scrollTo(0, 0);
+  await refresh();
+}
+
+async function syncProfile() {
+  if (!state.profileId || state.syncing) return;
+  const id = state.profileId;
+  state.syncing = true;
+  renderProfile();
+  try {
+    await api("/profiles/" + id + "/sync", {});
+  } finally {
+    state.syncing = false;
+    if (id === state.profileId) await refresh();
+  }
+}
+
+async function choose(id, {push = false, sync = true} = {}) {
+  Object.assign(state, {profileId: id, data: null, plan: null, games: null, game: null, exercise: null,
+    variation: null, reviewPly: null, offset: 0, opening: null, eco: null, color: "all", result: "all", brilliant: "false",
+    lesson: null, view: "overview"});
+  try { localStorage.setItem("chess-active-profile", String(id)); } catch {}
+  $("profile-dialog").close();
+  saveHistory(push);
+  render();
+  if (sync) await syncProfile();
+  else await refresh();
+}
+
+async function openGame(id, {step = 0, reviewPly = null, orientation, push = true} = {}) {
   clearTimeout(state.poll);
   const generation = ++state.generation;
   const game = await api("/games/" + id);
   if (generation !== state.generation) return;
-  Object.assign(state, {game, exercise: null, orientation: game.color, variation: null, view: "games", step});
+  Object.assign(state, {game, exercise: null, orientation: orientation ?? game.color, variation: null, reviewPly, view: "games",
+    step: Math.max(0, Math.min(step, game.positions.length - 1))});
+  if (push) saveHistory(true);
   render();
-  window.scrollTo(0, 0);
+  if (push) window.scrollTo(0, 0);
   if (["queued", "running"].includes(game.analysis_state)) state.poll = setTimeout(() => refresh({poll: true}), 4000);
 }
 
-async function openExample(value, exercise) {
-  const [key, index] = value.split(":");
-  const example = state.plan.themes.find(item => item.key === key).examples[Number(index)];
-  if (!exercise) return openGame(example.game_id, example.step + (example.kind === "missed" ? 1 : 0));
+async function openExample(value, exercise, {push = true, solved = false} = {}) {
+  const [id, ply, kind, theme] = value.split(":");
+  if (!exercise) return openGame(Number(id), {step: Number(ply) - 1, reviewPly: Number(ply), push});
+  clearTimeout(state.poll);
   const generation = ++state.generation;
-  const game = await api("/games/" + example.game_id);
+  const game = await api("/games/" + id);
   if (generation !== state.generation) return;
-  const detail = game.analysis.observations.find(item => item.ply === example.step + 1);
-  const evidence = detail?.evidence.find(item => item.step === example.step && item.kind === "missed" && item.theme === key);
+  const detail = game.analysis?.observations.find(item => item.ply === Number(ply));
+  const evidence = detail?.evidence.find(item => item.kind === kind && item.theme === theme && item.line.length);
   if (!evidence) throw new Error("Эта позиция больше недоступна.");
-  state.exercise = {...example, fen: evidence.fen, line: evidence.line, solved: false};
+  state.exercise = {key: value, game_id: game.id, ply: Number(ply), kind, fen: evidence.fen, line: evidence.line, solved};
   state.game = null;
+  state.view = "plan";
+  if (push) saveHistory(true);
   render();
-  window.scrollTo(0, 0);
+  if (push) window.scrollTo(0, 0);
+}
+
+async function restore(saved) {
+  if (!saved?.chess || !state.profiles.some(profile => profile.id === saved.filters.profileId)) return;
+  const changed = saved.filters.profileId !== state.profileId;
+  clearTimeout(state.poll);
+  ++state.generation;
+  Object.assign(state, saved.filters, {game: null, exercise: null, variation: null, reviewPly: null});
+  if (changed) Object.assign(state, {data: null, games: null, plan: null});
+  if (saved.game) await openGame(saved.game, {...saved, push: false});
+  else if (saved.example) await openExample(saved.example, true, {push: false, solved: saved.solved});
+  else await refresh();
+  window.scrollTo(0, saved.scroll ?? 0);
+}
+
+function selectStep(step) {
+  if (!state.game?.positions.length) return;
+  const next = Math.max(0, Math.min(step, state.game.positions.length - 1));
+  if (next === state.step && !state.variation) return;
+  state.step = next;
+  if (state.reviewPly !== next && state.reviewPly !== next + 1) state.reviewPly = null;
+  state.variation = null;
+  saveHistory();
+  render();
+}
+
+function navigateReview(direction) {
+  if (!state.game?.positions.length) return;
+  if (state.variation) {
+    const last = state.variation.line.length - 1;
+    if (direction === "first") state.variationStep = -1;
+    if (direction === "last") state.variationStep = last;
+    if (direction === "previous") state.variationStep = Math.max(-1, state.variationStep - 1);
+    if (direction === "next") state.variationStep = Math.min(last, state.variationStep + 1);
+    render();
+    return;
+  }
+  if (direction === "first") selectStep(0);
+  if (direction === "last") selectStep(state.game.positions.length - 1);
+  if (direction === "previous") selectStep(state.step - 1);
+  if (direction === "next") selectStep(state.step + 1);
+}
+
+function showVariation(key, index = -1) {
+  const obs = observation();
+  if (!obs) return;
+  const root = key === "response" ? obs.ply : obs.ply - 1;
+  const line = key === "played" ? state.game.positions.slice(obs.ply, obs.ply + 6) : obs[key];
+  if (!line?.length) return;
+  state.reviewPly = obs.ply;
+  state.variation = {key, root, chartPly: root, line,
+    label: {played: "Ход партии", best: "Лучший вариант", response: "Сильный ответ"}[key]};
+  state.variationStep = index;
+  render();
 }
 
 async function attempt(move) {
@@ -407,14 +555,9 @@ async function attempt(move) {
   if (!e || e.solved || e.animating) return;
   const feedback = $("feedback");
   if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move) || move.slice(0, 2) === move.slice(2, 4)) {
-    feedback.textContent = "Укажи начальную и конечную клетку, например e2e4.";
+    feedback.textContent = "Выбери фигуру и поле назначения на доске.";
     return;
   }
-  const uci = e.line[0].uci;
-  const correct = move === uci;
-  const promotionMissing = move.length === 4 && uci.length === 5 && move === uci.slice(0, 4);
-  if (!correct) feedback.textContent = promotionMissing ?
-    "Укажи фигуру превращения в поле хода, например e7e8q." : "Ход не подходит. Попробуй другой вариант.";
   const from = move.slice(0, 2);
   const to = move.slice(2, 4);
   const activeSide = e.fen.split(" ")[1] === "b" ? "black" : "white";
@@ -422,12 +565,22 @@ async function attempt(move) {
     feedback.textContent = "Выбери фигуру стороны, которая сейчас ходит.";
     return;
   }
+  const piece = pieceAt(e.fen, from);
+  if (move.length === 4 && ((piece === "P" && to[1] === "8") || (piece === "p" && to[1] === "1"))) {
+    e.promotion = move;
+    render();
+    $("feedback").textContent = "Выбери фигуру для превращения.";
+    return;
+  }
+  const correct = move === e.line[0].uci;
+  if (!correct) feedback.textContent = "Ход не подходит. Попробуй другой вариант.";
   e.animating = true;
   const host = $("board");
   await window.ChessPieces.animate(host, from, to, {returnToStart: !correct});
   e.animating = false;
   if (state.exercise === e && correct) {
     e.solved = true;
+    saveHistory();
     render();
   }
 }
@@ -435,49 +588,55 @@ async function attempt(move) {
 const actions = {
   profile: () => $("profile-dialog").showModal(),
   close: () => $("profile-dialog").close(),
-  switch: value => choose(Number(value)),
-  sync: async () => { await api("/profiles/" + state.profileId + "/sync", {}); await refresh(); },
-  nav: async view => {
-    Object.assign(state, {view, game: null, exercise: null, variation: null, opening: null, eco: null, offset: 0});
-    render();
-    await refresh();
-    window.scrollTo(0, 0);
-  },
-  period: async period => { Object.assign(state, {period, offset: 0}); await refresh(); },
-  chart: value => { state.chart = value; render(); },
+  switch: value => choose(Number(value), {push: true}),
+  sync: syncProfile,
+  nav: view => arriveAt(view),
+  period: async period => { Object.assign(state, {period, offset: 0}); saveHistory(); await refresh(); },
+  chart: value => { state.chart = value; saveHistory(); render(); },
   opening: async index => {
     const opening = state.data.openings[Number(index)];
     Object.assign(state, {view: "games", opening: opening.name, eco: opening.eco, offset: 0});
+    saveHistory(true);
     await refresh();
   },
-  "clear-opening": async () => { Object.assign(state, {opening: null, eco: null, offset: 0}); await refresh(); },
-  page: async value => { state.offset = Math.max(0, state.offset + Number(value)); await refresh(); },
+  "clear-opening": async () => { Object.assign(state, {opening: null, eco: null, offset: 0}); saveHistory(); await refresh(); },
+  page: async value => { state.offset = Math.max(0, state.offset + Number(value)); saveHistory(); await refresh(); },
   game: id => openGame(Number(id)),
-  step: value => { state.step = Number(value); state.variation = null; render(); },
-  rotate: () => { state.orientation = state.orientation === "white" ? "black" : "white"; render(); },
-  retry: async id => { await api("/games/" + id + "/retry", {}); await openGame(Number(id), state.step); },
-  back: async () => {
-    Object.assign(state, {game: null, exercise: null, variation: null});
-    await refresh();
+  step: value => selectStep(Number(value)),
+  "review-nav": navigateReview,
+  rotate: () => { state.orientation = state.orientation === "white" ? "black" : "white"; saveHistory(); render(); },
+  retry: async id => { await api("/games/" + id + "/retry", {}); await openGame(Number(id), {step: state.step, push: false}); },
+  back: () => {
+    if (history.state?.depth > 0) return history.back();
+    return arriveAt(state.exercise ? "plan" : "games", false).then(() => saveHistory());
   },
-  lesson: value => { state.lesson = value; render(); },
+  lesson: value => { state.lesson = value; saveHistory(); render(); },
   example: value => openExample(value, false),
   exercise: value => openExample(value, true),
-  "exercise-review": id => openGame(Number(id), state.exercise.step + 1),
-  hint: () => { $("feedback").textContent = "Посмотри на фигуру на " + state.exercise.line[0].uci.slice(0, 2) + "."; },
-  variation: key => {
-    const obs = observation();
-    state.variation = {label: key === "best" ? "Лучший вариант" : "Ответ соперника", line: obs[key]};
-    state.variationStep = 0;
-    render();
+  "exercise-review": id => openGame(Number(id), {step: state.exercise.ply - 1, reviewPly: state.exercise.ply}),
+  hint: () => {
+    const square = state.exercise.line[0].uci.slice(0, 2);
+    $("feedback").textContent = state.exercise.solved ? "Решение найдено." : "Начни с поля " + square + ".";
   },
-  "variation-step": value => { state.variationStep = Number(value); render(); },
+  promote: type => {
+    const move = state.exercise.promotion + type;
+    state.exercise.promotion = null;
+    render();
+    return attempt(move);
+  },
+  variation: key => showVariation(key),
+  "variation-move": value => {
+    const [key, index] = value.split(":");
+    showVariation(key, Number(index));
+  },
   "variation-back": () => { state.variation = null; render(); },
 };
 
 document.addEventListener("click", async event => {
   const trigger = event.target.closest("[data-action]");
   if (!trigger) return;
+  if (trigger.matches("a") && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+  if (trigger.matches("a")) event.preventDefault();
   alertMessage();
   const {action, value} = trigger.dataset;
   try {
@@ -492,6 +651,7 @@ document.addEventListener("change", event => {
   if (!filter) return;
   state[filter] = event.target.value;
   state.offset = 0;
+  saveHistory();
   refresh();
 });
 
@@ -504,7 +664,7 @@ $("profile-form").addEventListener("submit", async event => {
     const profile = await api("/profiles", {url: $("profile-url").value.trim()});
     if (!state.profiles.some(item => item.id === profile.id)) state.profiles.unshift(profile);
     $("profile-url").value = "";
-    await choose(profile.id);
+    await choose(profile.id, {sync: false});
   } catch (error) {
     $("profile-error").textContent = error.message;
     $("profile-error").hidden = false;
@@ -513,19 +673,46 @@ $("profile-form").addEventListener("submit", async event => {
   }
 });
 
-document.addEventListener("submit", event => {
-  if (event.target.id !== "move-form") return;
-  event.preventDefault();
-  attempt($("move-input").value.trim().toLowerCase());
+window.addEventListener("popstate", event => {
+  restore(event.state).catch(error => alertMessage(error.message));
+});
+window.addEventListener("pageshow", event => {
+  if (event.persisted) syncProfile().catch(error => alertMessage(error.message));
+});
+document.addEventListener("keydown", event => {
+  if (!state.game || $("profile-dialog").open || event.altKey || event.metaKey || event.ctrlKey ||
+      event.target.closest?.("input, select, textarea, [contenteditable]")) return;
+  const direction = {ArrowLeft: "previous", ArrowRight: "next"}[event.key];
+  if (direction) {
+    event.preventDefault();
+    navigateReview(direction);
+  }
+});
+document.addEventListener("pointerover", event => {
+  const hit = event.target.closest("[data-eval-label]");
+  if (!hit) return;
+  const tip = hit.closest(".eval-chart").querySelector(".eval-tip");
+  tip.textContent = hit.dataset.evalLabel;
+  tip.style.left = hit.dataset.evalPosition + "%";
+  tip.hidden = false;
+});
+document.addEventListener("pointerout", event => {
+  const chart = event.target.closest(".eval-chart");
+  if (chart && !chart.contains(event.relatedTarget)) chart.querySelector(".eval-tip").hidden = true;
 });
 
 try {
   state.profiles = await api("/profiles");
   let previous;
   try { previous = Number(localStorage.getItem("chess-active-profile")); } catch {}
+  const saved = history.state;
   const profile = state.profiles.find(item => item.id === previous) ?? state.profiles[0];
-  if (profile) await choose(profile.id);
-  else {
+  if (saved?.chess && state.profiles.some(item => item.id === saved.filters.profileId)) {
+    await restore(saved);
+    await syncProfile();
+  } else if (profile) {
+    await choose(profile.id);
+  } else {
     render();
     $("profile-dialog").showModal();
   }

@@ -13,6 +13,7 @@ from app.database import Base, User, utcnow
 from app.services.chess import archive, insights, worker
 from app.services.chess.analysis import review_game
 from app.services.chess.models import ChessGame, ChessProfile
+from app.services.chess.tactics import motifs, refresh_legacy_evidence
 
 FEN = "r2q3k/ppp3pp/8/4N3/2B5/8/PPP2PPP/R2Q2K1 w - - 0 1"
 PGN = f'''[Event "Test"]
@@ -112,7 +113,7 @@ def test_archive_queue_analysis_and_period_views(tmp_path, monkeypatch):
             critical = result["observations"][0]
             assert critical["grade"] == "blunder"
             assert critical["best"][0]["san"] == "Nf7+"
-            assert {fact["theme"] for fact in critical["evidence"]} == {"fork", "clock"}
+            assert {fact["theme"] for fact in critical["evidence"]} == {"double_attack", "clock"}
             assert len(insights.positions(PGN)) == 2
 
             async with sessions() as session:
@@ -129,7 +130,7 @@ def test_archive_queue_analysis_and_period_views(tmp_path, monkeypatch):
                 assert (await insights.timeline(session, where, "week", "all"))["rating"][0]["value"] == 1400
                 assert (await insights.summary(session, insights.cohort(profile.id, "week", "bullet")))["total"] == 0
                 themes = await insights.plan(session, where)
-                fork = next(theme for theme in themes if theme["key"] == "fork")
+                fork = next(theme for theme in themes if theme["key"] == "double_attack")
                 assert fork["missed"] == fork["games"] == 1
                 assert fork["examples"][0]["exercise"]
         finally:
@@ -159,4 +160,72 @@ def test_lichess_stream_normalization():
         assert game["speed"] == "daily"
         assert game["plies"] == 1
 
+    asyncio.run(exercise())
+
+
+
+def test_capture_of_pinned_piece_is_not_called_hanging():
+    board = chess.Board("k7/1b6/8/8/5q2/5N2/6K1/8 b - - 0 1")
+    facts = motifs(board, [board.parse_san("Qxf3+")])
+    pin = next(item for item in facts if item["theme"] == "pin")
+    assert "Ферзь берёт коня на f3" in pin["text"]
+    assert "король на g2" in pin["text"]
+    assert all(item["theme"] != "hanging" for item in facts)
+
+
+def test_cached_fork_is_reclassified_without_stockfish():
+    board = chess.Board(FEN)
+    move = board.parse_san("Nf7+")
+    board.push(move)
+    old = {
+        "grade": "blunder", "ply": 1, "san": "Nf3", "best": [
+            {"san": "Nf7+", "uci": "e5f7", "fen": board.fen()},
+        ], "response": [], "evidence": [{"kind": "missed", "fen": FEN, "theme": "fork", "text": "Old"}],
+    }
+    facts = refresh_legacy_evidence(old)
+    assert [fact["theme"] for fact in facts] == ["double_attack"]
+    assert "Конь с f7" in facts[0]["text"]
+    assert facts[0]["step"] == 0
+
+
+def test_both_sides_of_a_tactical_example_can_be_exercises(tmp_path):
+    async def exercise():
+        engine = create_async_engine("sqlite+aiosqlite:///" + str(tmp_path / "plan.db"))
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with sessions() as session:
+                user = User(email="tactics@example.test", password_hash="unused")
+                session.add(user)
+                await session.flush()
+                profile = ChessProfile(user_id=user.id, platform="lichess", username="student")
+                session.add(profile)
+                await session.flush()
+                record = archive.normalize("lichess", "student", {
+                    "id": "ABc9xy12", "createdAt": 1770000000000, "pgn": PGN, "winner": "black",
+                    "status": "resign", "speed": "blitz", "variant": "standard",
+                    "players": {"white": {"user": {"id": "student"}}, "black": {"user": {"id": "opponent"}}},
+                })
+                record["analysis_state"] = "ready"
+                record["analysis"] = json.dumps({
+                    "version": 2, "grades": {"brilliant": 1}, "observations": [{
+                        "ply": 1, "loss": 20, "evidence": [
+                            {"kind": "missed", "theme": "double_attack", "text": "Missed", "line": [{"uci": "e5f7"}]},
+                            {"kind": "allowed", "theme": "hanging", "text": "Allowed", "line": [{"uci": "d8f6"}]},
+                            {"kind": "context", "theme": "clock", "text": "Clock", "line": []},
+                        ],
+                    }],
+                })
+                session.add(ChessGame(profile_id=profile.id, **record))
+                await session.commit()
+                conditions = insights.cohort(profile.id, "all", "all")
+                plan = await insights.plan(session, conditions)
+                assert {theme["key"]: theme["examples"][0]["exercise"] for theme in plan} == {
+                    "double_attack": True, "hanging": True, "clock": False,
+                }
+                result = await session.execute(select(*insights.PUBLIC).where(*conditions, insights.brilliant_moves() > 0))
+                assert insights.game_card(result.one())["brilliant"] == 1
+        finally:
+            await engine.dispose()
     asyncio.run(exercise())

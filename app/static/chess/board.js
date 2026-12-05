@@ -14,7 +14,22 @@ function squareNames(fen) {
   return Array.from(expanded, (piece, i) => ({piece, name: files[i % 8] + (8 - Math.floor(i / 8))}));
 }
 
-export function drawBoard(host, fen, {orientation = "white", highlight = "", arrow = false, playable, move} = {}) {
+function showBadge(host, orientation, square, symbol) {
+  host.querySelector(".board-grade")?.remove();
+  if (!symbol || !square) return;
+  const file = files.indexOf(square[0]);
+  const rank = Number(square[1]) - 1;
+  const badge = document.createElement("span");
+  badge.className = "board-grade";
+  badge.textContent = symbol;
+  badge.dataset.symbol = symbol;
+  badge.setAttribute("aria-hidden", "true");
+  badge.style.left = ((orientation === "black" ? 7 - file : file) + .9) * 12.5 + "%";
+  badge.style.top = ((orientation === "black" ? rank : 7 - rank) + .12) * 12.5 + "%";
+  host.append(badge);
+}
+
+export function drawBoard(host, fen, {orientation = "white", highlight = "", arrow = false, badge, playable, move} = {}) {
   const squares = squareNames(fen);
   if (orientation === "black") squares.reverse();
   const keyboardBoard = document.createElement("div");
@@ -26,7 +41,8 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
     const file = index % 8;
     const cell = document.createElement(playable ? "button" : "div");
     cell.className = "tile-square" + ((rank + file) % 2 ? " dark" : "");
-    if (highlight && (highlight.slice(0, 2) === name || highlight.slice(2, 4) === name)) cell.classList.add("highlight");
+    if (highlight?.slice(0, 2) === name) cell.classList.add("move-from");
+    if (highlight?.slice(2, 4) === name) cell.classList.add("move-to");
     if (playable) {
       cell.type = "button";
       cell.dataset.square = name;
@@ -52,6 +68,7 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
     keyboardBoard.append(cell);
   }
   host.replaceChildren(keyboardBoard);
+  showBadge(host, orientation, highlight?.slice(2, 4), badge);
   if (!cmLoad) return;
   cmLoad.then(modules => {
     if (!modules || !host.isConnected || !host.contains(keyboardBoard)) return;
@@ -71,17 +88,18 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
           pieces: {file: "pieces/standard.svg", tileSize: 40}},
         extensions: [{class: Markers}, {class: Arrows}]
       });
-      host.showMove = (uci, arrow) => {
+      host.showMove = (uci, arrow, badge) => {
         board.removeMarkers();
         board.removeArrows();
+        showBadge(host, orientation, uci?.slice(2, 4), badge);
         if (!uci) return;
         const from = uci.slice(0, 2);
         const to = uci.slice(2, 4);
-        board.addMarker(MARKER_TYPE.square, from);
-        board.addMarker(MARKER_TYPE.framePrimary, to);
+        board.addMarker({...MARKER_TYPE.square, class: "move-from"}, from);
+        board.addMarker({...MARKER_TYPE.square, class: "move-to"}, to);
         if (arrow) board.addArrow(ARROW_TYPE.success, from, to);
       };
-      host.showMove(highlight, arrow);
+      host.showMove(highlight, arrow, badge);
       host.dataset.fen = fen;
       host.dataset.orientation = orientation;
       if (playable) {
@@ -106,7 +124,7 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
 
 export function updateReviewBoard(host, fen, options) {
   if (!host?.chessboard || host.dataset.orientation !== options.orientation) return false;
-  host.showMove(options.highlight, options.arrow);
+  host.showMove(options.highlight, options.arrow, options.badge);
   if (host.dataset.fen !== fen) {
     host.dataset.fen = fen;
     host.chessboard.setPosition(fen, !window.ChessPieces.reducedMotion());
