@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151519">
+  <title>Библиотека цвета</title>
+  <link rel="stylesheet" href="/static/colors/styles.css?v=1">
+  <script type="module" src="/static/colors/app.js?v=1"></script>
+</head>
+<body>
+  <main class="workspace" id="color-library" data-catalog="/static/colors/wada.json?v=1">
+    <header class="page-header">
+      <a class="home" href="/"><span aria-hidden="true">←</span> Главная</a>
+      <button type="button" class="quiet" data-open="about-dialog">О каталоге</button>
+    </header>
+
+    <div class="page-title">
+      <h1>Библиотека цвета</h1>
+      <p>Цветовые сочетания Сандзо Вады</p>
+    </div>
+
+    <p id="load-status" class="notice" role="status" hidden>Загружаем каталог…</p>
+    <noscript><p class="notice">Для просмотра каталога включите JavaScript.</p></noscript>
+
+    <section class="library" id="library" aria-label="Каталог палитр" hidden>
+      <div class="toolbar">
+        <div class="filters" role="group" aria-label="Фильтры">
+          <select id="count-filter" aria-label="Количество цветов">
+            <option value="">Любое количество</option>
+            <option value="2">2 цвета</option>
+            <option value="3">3 цвета</option>
+            <option value="4">4 цвета</option>
+          </select>
+          <button type="button" class="color-filter" id="color-filter" aria-label="Фильтр по цвету" aria-haspopup="dialog">
+            <span class="filter-dot" id="filter-dot" aria-hidden="true"></span>
+            <span id="filter-name">Все цвета</span><span class="chevron" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="square" id="clear-color" aria-label="Сбросить фильтр по цвету" title="Сбросить фильтр по цвету" hidden>×</button>
+        </div>
+        <div class="view-controls" role="group" aria-label="Отображение">
+          <select id="format" aria-label="Формат цвета">
+            <option value="rgb" selected>RGB</option>
+            <option value="hex">HEX</option>
+            <option value="cmyk">CMYK</option>
+            <option value="vec3">vec3</option>
+          </select>
+          <button type="button" id="open-index" aria-haspopup="dialog"><span class="grid-icon" aria-hidden="true"></span> Индекс</button>
+        </div>
+      </div>
+
+      <div class="palette-card">
+        <nav class="navigator" aria-label="Навигация по комбинациям">
+          <div class="pager">
+            <button type="button" class="square" id="previous" aria-label="Предыдущая комбинация" title="Предыдущая комбинация (←)">‹</button>
+            <button type="button" class="number" id="open-jump" aria-label="Перейти к комбинации по номеру" aria-haspopup="dialog">
+              <span class="number-label">Комбинация</span>
+              <strong id="palette-number"></strong>
+              <small id="palette-position"></small>
+            </button>
+            <button type="button" class="square" id="next" aria-label="Следующая комбинация" title="Следующая комбинация (→)">›</button>
+          </div>
+          <button type="button" class="square dice-button" id="random" aria-label="Случайная комбинация" title="Случайная комбинация"><span class="dice" aria-hidden="true"></span></button>
+        </nav>
+
+        <div id="palette-content">
+          <div id="palette-swatches" class="palette-swatches" role="group" aria-label="Образцы цветов"></div>
+          <ul class="color-entries" id="color-entries" aria-label="Названия и значения цветов"></ul>
+        </div>
+        <div class="empty-palette" id="empty-palette" hidden>
+          <p>По выбранным фильтрам нет комбинаций.</p>
+          <button type="button" id="clear-filters">Сбросить фильтры</button>
+        </div>
+      </div>
+      <p class="sr-only" id="palette-announcement" role="status"></p>
+      <p class="toast" id="toast" role="status"></p>
+    </section>
+  </main>
+
+  <dialog class="catalog-dialog" id="index-dialog" aria-labelledby="index-title">
+    <div class="dialog-body">
+      <header class="dialog-header">
+        <h2 id="index-title">Индекс</h2>
+        <button type="button" class="square close" data-close aria-label="Закрыть">×</button>
+      </header>
+      <div class="index-controls">
+        <div class="mode-switch" role="group" aria-label="Раздел индекса">
+          <button type="button" data-index="palettes" aria-pressed="true">Комбинации</button>
+          <button type="button" data-index="colors" aria-pressed="false">Цвета</button>
+        </div>
+        <input type="search" id="index-search" aria-label="Поиск в индексе" autocomplete="off">
+      </div>
+      <div class="dialog-scroll" id="index-results"></div>
+    </div>
+  </dialog>
+
+  <dialog class="small-dialog" id="jump-dialog" aria-labelledby="jump-title">
+    <form class="dialog-body" id="jump-form">
+      <header class="dialog-header">
+        <h2 id="jump-title">Перейти к комбинации</h2>
+        <button type="button" class="square close" data-close aria-label="Закрыть">×</button>
+      </header>
+      <label for="jump-number" id="jump-label"></label>
+      <div class="jump-controls">
+        <input type="text" id="jump-number" inputmode="numeric" autocomplete="off" maxlength="3" aria-describedby="jump-error" required>
+        <button type="submit" class="primary">Перейти</button>
+      </div>
+      <p id="jump-error" class="form-error" role="alert" hidden></p>
+    </form>
+  </dialog>
+
+  <dialog class="catalog-dialog" id="related-dialog" aria-labelledby="related-title">
+    <div class="dialog-body">
+      <header class="dialog-header">
+        <h2 id="related-title">Связанные комбинации</h2>
+        <button type="button" class="square close" data-close aria-label="Закрыть">×</button>
+      </header>
+      <div class="related-heading">
+        <p><span class="filter-dot" id="related-dot" aria-hidden="true"></span> <strong id="related-name"></strong></p>
+        <button type="button" class="quiet" id="filter-related-color">Фильтровать по цвету</button>
+      </div>
+      <div class="dialog-scroll" id="related-results"></div>
+    </div>
+  </dialog>
+
+  <dialog class="small-dialog" id="about-dialog" aria-labelledby="about-title">
+    <div class="dialog-body">
+      <header class="dialog-header">
+        <h2 id="about-title">О каталоге</h2>
+        <button type="button" class="square close" data-close aria-label="Закрыть">×</button>
+      </header>
+      <div class="about-copy">
+        <p>348 комбинаций и 159 оттенков из A Dictionary of Color Combinations Сандзо Вады, изданного Seigensha.</p>
+        <p><a href="https://colors.elwyn.co/">Каталог Elwyn</a> · <a href="https://github.com/mattdesl/dictionary-of-colour-combinations">Цифровой набор данных</a> · <a href="/static/colors/LICENSE-wada.txt">Лицензия MIT</a></p>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

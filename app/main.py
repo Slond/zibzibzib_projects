@@ -16,6 +16,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.routers import chess_tutor
 from app.config import YANDEX_TOKEN, POLL_INTERVAL_SECONDS
+from app.routers import colors
 from app.database import init_db
 from app.auth import (
     authenticate_user,
@@ -168,6 +169,7 @@ async def service_worker():
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
 app.include_router(dashboard.router)
+app.include_router(colors.router)
 app.include_router(finance.router)
 app.include_router(weather.router)
 app.include_router(activity.router)
