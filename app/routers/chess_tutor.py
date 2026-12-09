@@ -16,7 +16,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from app.auth import get_current_user, has_service_access
 from app.database import async_session
-from app.services.chess import insights, opening_theory
+from app.services.chess import endgame_course, insights, opening_theory
 from app.services.chess.archive import profile_from_url
 from app.services.chess.models import ChessGame, ChessLineScore, ChessOpeningAnalysis, ChessProfile
 from app.services.chess.tactics import evidence_text, refresh_legacy_evidence
@@ -138,6 +138,18 @@ async def overview(profile_id: int, period: Period = "month", speed: Speed = "al
             ),
             "openings": await insights.openings(session, where),
         }
+
+
+@router.get("/api/endgames")
+async def endgames(user=Depends(require_user)):
+    return endgame_course.catalog() | {"learner": user.id}
+
+
+@router.get("/api/endgames/{lesson_id}")
+async def endgame_lesson(lesson_id: str, variant: int = Query(0, ge=0, le=3), user=Depends(require_user)):
+    if lesson_id not in endgame_course.LESSONS:
+        raise HTTPException(404, "Урок не найден.")
+    return endgame_course.details(lesson_id, variant)
 
 
 @router.get("/api/opening-catalog")

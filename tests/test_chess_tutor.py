@@ -377,3 +377,38 @@ def test_catalog_includes_unplayed_openings_and_selects_named_lines(tmp_path, mo
         selected = study["lines"][study["selected"]]
         assert selected["name"] == name
         assert selected["moves"][-1] == last_move
+
+
+def test_endgame_course_study_and_practice_lines_are_legal():
+    from app.services.chess import endgame_course
+
+    catalog = endgame_course.catalog()
+    for chapter in catalog["chapters"]:
+        for lesson in chapter["lessons"]:
+            for variant in range(len(catalog["variants"])):
+                data = endgame_course.details(lesson["id"], variant)
+                main, contrast = data["main"], data["contrast"]
+                assert main[0]["fen"] == contrast[0]["fen"]
+                assert main[data["split"]]["uci"] != contrast[data["split"]]["uci"]
+                player = main[0]["fen"].split()[1]
+                assert data["orientation"] == ("white" if player == "w" else "black")
+                for branch in (main, contrast):
+                    board = chess.Board(branch[0]["fen"])
+                    assert board.is_valid()
+                    for before, after in zip(branch, branch[1:]):
+                        move = board.parse_uci(after["uci"])
+                        assert board.san(move) == after["san"]
+                        if branch is main and before["fen"].split()[1] == player:
+                            assert before["legal"][after["uci"]]["fen"] == after["fen"]
+                        board.push(move)
+                        assert board.fen() == after["fen"]
+
+
+def test_endgame_course_underpromotion_avoids_stalemate():
+    from app.services.chess import endgame_course
+
+    saavedra = endgame_course.details("saavedra", 0)
+    split = saavedra["split"]
+    assert saavedra["main"][split]["san"] == "c8=R"
+    assert saavedra["contrast"][split]["san"] == "c8=Q"
+    assert saavedra["contrast"][-1]["outcome"] == "Пат"

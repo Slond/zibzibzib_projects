@@ -1,0 +1,121 @@
+.endgame-tabs { margin-bottom: 16px; }
+.endgame-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(155px, .30fr);
+  align-items: end;
+  gap: 25px;
+  padding: clamp(20px, 4.5vw, 48px);
+  border-radius: 17px;
+  color: #f6f4e7;
+  background: #263d32;
+}
+.endgame-hero h2 { font-size: clamp(31px, 5vw, 60px); line-height: 1.04; }
+.endgame-hero p { max-width: 50ch; color: #dadfd2; margin: 10px 0 16px; }
+.endgame-hero .button { white-space: normal; text-align: left; }
+.endgame-progress {
+  display: grid;
+  gap: 6px;
+  padding: 17px;
+  border: 1px solid #6a7c68;
+  border-radius: 12px;
+  color: #f6f4e7;
+}
+.endgame-progress strong { font-size: 29px; }
+.endgame-progress span { font-size: 13px; color: #dadfd2; }
+.endgame-progress progress { accent-color: #ddedae; width: 100%; height: 10px; margin-top: 5px; }
+.endgame-chapters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 9px;
+  margin: 16px 0;
+}
+.endgame-chapter {
+  min-height: 160px;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 14px;
+  text-align: left;
+  color: var(--ink);
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.endgame-chapter:hover, .endgame-chapter[aria-pressed=true] { border-color: #839877; background: #ebf0e3; }
+.endgame-chapter span:not(.endgame-symbol), .endgame-chapter small { font-size: 12px; color: var(--muted); }
+.endgame-symbol { font-size: 23px; font-family: Georgia, serif; color: #4b624e; }
+.endgame-index { margin-bottom: 12px; scroll-margin-top: 20px; }
+.endgame-index h3 { font: 650 clamp(22px, 3vw, 28px) var(--serif); margin: 0 0 9px; }
+.endgame-index ol { margin: 0; padding: 0; list-style: none; }
+.endgame-index li + li { border-top: 1px solid var(--line); }
+.endgame-index li button {
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 11px 6px;
+  text-align: left;
+  color: var(--ink);
+  border: 0;
+  background: transparent;
+  border-radius: 5px;
+}
+.endgame-index li button:hover { background: var(--soft); }
+.endgame-index li button > span:last-child { color: var(--green); white-space: nowrap; font-size: 12px; }
+.endgame-index li small { display: block; color: var(--muted); margin-top: 2px; }
+.endgame-player {
+  background: #fffefa;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(15px, 2.4vw, 28px);
+}
+.endgame-lesson-head { display: flex; justify-content: space-between; align-items: end; gap: 14px; }
+.endgame-lesson-head p { margin: 8px 0 3px; color: var(--muted); font-size: 13px; }
+.endgame-lesson-head h2 { font-size: clamp(26px, 4vw, 44px); line-height: 1.06; }
+.endgame-variant { display: grid; gap: 4px; font-size: 13px; }
+.endgame-variant select { max-width: 100%; }
+.endgame-modes {
+  display: flex;
+  gap: 4px;
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 4px;
+  width: fit-content;
+  margin: 14px 0;
+}
+.endgame-layout { display: grid; grid-template-columns: minmax(0, 1.44fr) minmax(250px, 1fr); align-items: start; gap: clamp(13px, 3.2vw, 36px); }
+.endgame-board-column { max-width: 660px; }
+.endgame-board-column .board-spot { max-width: none; }
+.endgame-board-head { display: flex; justify-content: space-between; gap: 10px; padding-bottom: 8px; font-size: 13px; }
+.endgame-board-head span { color: var(--muted); text-align: right; }
+.endgame-explanation { padding: clamp(13px, 2.5vw, 25px); border-radius: 11px; background: #eef0e6; }
+.endgame-explanation h3 { margin: 0 0 10px; font: 650 clamp(21px, 2.7vw, 32px) var(--serif); }
+.endgame-explanation p { line-height: 1.54; }
+.endgame-explanation p + p { margin-top: 11px; }
+.endgame-explanation .toolbar { margin: 15px 0 0; }
+.endgame-explanation .button { white-space: normal; }
+.endgame-rule { font-weight: 650; }
+.endgame-feedback { color: #395443; }
+.endgame-outcome { font-weight: 650; }
+.endgame-notation { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
+.endgame-notation [aria-current=step] { background: var(--green-dark); color: white; }
+.endgame-navigation { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 11px; }
+.endgame-navigation span { color: var(--muted); font-size: 13px; }
+@media (max-width: 760px) {
+  .endgame-layout { grid-template-columns: 1fr; }
+  .endgame-lesson-head { align-items: start; flex-direction: column; }
+  .endgame-variant { display: flex; align-items: center; gap: 8px; }
+}
+@media (max-width: 460px) {
+  .endgame-hero { grid-template-columns: 1fr; gap: 12px; }
+  .endgame-chapters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .endgame-chapter { min-height: 145px; padding: 10px; }
+}
+.endgame-player { scroll-margin-top: 12px; }
+.endgame-fork { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 7px; margin-top: 15px; }
+.endgame-fork .button { justify-content: start; text-align: left; }
+.endgame-fork .button:first-child { background: #e9f0dd; border-color: #c0d0b5; }
+@media (min-width: 761px) {
+  .endgame-board-column { max-width: min(660px, max(400px, calc(100svh - 226px))); }
+}
