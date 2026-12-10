@@ -16,7 +16,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from app.auth import get_current_user, has_service_access
 from app.database import async_session
-from app.services.chess import endgame_course, insights, opening_theory
+from app.services.chess import endgame_course, insights, opening_theory, puzzles
 from app.services.chess.archive import profile_from_url
 from app.services.chess.models import ChessGame, ChessLineScore, ChessOpeningAnalysis, ChessProfile
 from app.services.chess.tactics import evidence_text, refresh_legacy_evidence
@@ -352,3 +352,73 @@ async def retry_game(game_id: int, user=Depends(require_user)):
         ).values(analysis_state="queued", attempts=0))
         await session.commit()
     return {"queued": True}
+
+
+PuzzleId = Annotated[str, Field(pattern=r"^[0-9A-Za-z]{5}$")]
+
+
+class PuzzleSeries(BaseModel):
+    theme: str = Field(default="mix", max_length=90)
+    level: Literal["any", "starter", "easy", "medium", "hard", "expert"] = "any"
+    size: Literal[1, 5, 10, 20] = 10
+    exclude: list[PuzzleId] = Field(default_factory=list, max_length=150)
+
+
+class PuzzleAction(BaseModel):
+    step: int = Field(ge=0, le=100)
+    action: Literal["move", "hint", "reveal"] = "move"
+    move: UciMove | None = None
+
+
+def puzzle_database():
+    try:
+        with puzzles.database() as database:
+            yield database
+    except puzzles.CatalogUnavailable:
+        raise HTTPException(503, "Каталог задач ещё импортируется. Попробуй позже.") from None
+
+
+@router.get("/puzzles")
+async def puzzle_page(request: Request):
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    if not await has_service_access(user.id, "chess"):
+        return RedirectResponse("/", status_code=302)
+    root = Path(__file__).resolve().parents[1] / "static" / "chess" / "vendor" / "cm-chessboard"
+    return templates.TemplateResponse(request=request, name="chess/puzzles.html", context={
+        "has_cm_board": (root / "src" / "Chessboard.js").is_file(),
+    })
+
+
+@router.get("/api/puzzles")
+def puzzle_catalog(user=Depends(require_user), database=Depends(puzzle_database)):
+    return puzzles.catalog(database)
+
+
+@router.post("/api/puzzles/series")
+def new_puzzle_series(payload: PuzzleSeries, user=Depends(require_user), database=Depends(puzzle_database)):
+    return {"ids": puzzles.series(database, payload.theme, payload.level, payload.size, payload.exclude)}
+
+
+def load_puzzle(database, identity):
+    row = puzzles.puzzle_row(database, identity)
+    if row is None:
+        raise HTTPException(404, "Задача не найдена.")
+    return row
+
+
+@router.get("/api/puzzles/{identity}")
+def first_puzzle_position(identity: PuzzleId, user=Depends(require_user), database=Depends(puzzle_database)):
+    return puzzles.start(load_puzzle(database, identity))
+
+
+@router.post("/api/puzzles/{identity}/action")
+def puzzle_move(identity: PuzzleId, payload: PuzzleAction, user=Depends(require_user), database=Depends(puzzle_database)):
+    if payload.action == "move" and payload.move is None:
+        raise HTTPException(422, "Укажи ход.")
+    row = load_puzzle(database, identity)
+    try:
+        return puzzles.play(row, payload.step, payload.action, payload.move)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None

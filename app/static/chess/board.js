@@ -194,7 +194,7 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
           pieces: {file: "pieces/standard.svg", tileSize: 40}},
         extensions: [{class: Markers}, {class: Arrows}]
       });
-      host.showMove = (uci, arrow, badge, warningArrow) => {
+      host.showMove = (uci, arrow, badge, warningArrow, hint) => {
         board.removeMarkers();
         board.removeArrows();
         showBadge(host, orientation, uci?.slice(2, 4), badge);
@@ -206,7 +206,7 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
         if (warningArrow) board.addArrow(ARROW_TYPE.danger, warningArrow.slice(0, 2), warningArrow.slice(2, 4));
         if (arrow) board.addArrow(ARROW_TYPE.success, arrow.slice(0, 2), arrow.slice(2, 4));
       };
-      host.showMove(highlight, arrow, badge, warningArrow);
+      host.showMove(highlight, arrow, badge, warningArrow, hint);
       host.dataset.fen = fen;
       host.dataset.orientation = orientation;
       if (playable) {
@@ -233,7 +233,7 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
 
 export function updateReviewBoard(host, fen, options) {
   if (!host?.chessboard || host.dataset.orientation !== options.orientation) return false;
-  host.showMove(options.highlight, options.arrow, options.badge, options.warningArrow);
+  host.showMove(options.highlight, options.arrow, options.badge, options.warningArrow, options.hint);
   if (host.dataset.fen !== fen) {
     host.dataset.fen = fen;
     host.chessboard.setPosition(fen, !window.ChessPieces.reducedMotion());

@@ -1,5 +1,5 @@
-import {drawBoard, updateReviewBoard} from "./board.js?v=9";
-import {endgameCourse} from "./endgame-course.js?v=9";
+import {drawBoard, updateReviewBoard} from "./board.js?v=10";
+import {endgameCourse} from "./endgame-course.js?v=10";
 import {dateTicks, evaluationBar, evaluationChart, marks, moveGrade, notation, stepButton} from "./review.js?v=3";
 import {archiveBounds, nextOpeningSort, openingGroups, orderedOpenings} from "./tables.js?v=3";
 import {matchingOpeningMoves, theoryView} from "./opening.js?v=9";
@@ -97,7 +97,8 @@ function renderHeader() {
   const [title, description] = titles[state.view];
   $("intro").innerHTML = "<h1>" + title + '</h1>' + (inOpeningCatalog() ? "" : '<p class="intro-sub">' + description + "</p>");
   $("nav").innerHTML = navigation.map(([key, name]) => '<button type="button" class="nav-button" data-action="nav" data-value="' +
-    key + '"' + (key === state.view ? ' aria-current="page"' : "") + ">" + name + "</button>").join("");
+    key + '"' + (key === state.view ? ' aria-current="page"' : "") + ">" + name + "</button>").join("") +
+    '<a class="nav-button" href="/chess/puzzles">Задачи</a>';
   $("filters").innerHTML = state.profileId && !state.game && !state.exercise && !state.theory && !inOpeningCatalog() && !inCourse() ?
     '<div class="periods" aria-label="Период">' + periods.map(([key, label]) =>
       '<button class="tab" type="button" aria-pressed="' + (state.period === key && !(state.view === "games" && (state.dateFrom || state.dateTo))) + '" data-action="period" data-value="' + key + '">' + label + "</button>"

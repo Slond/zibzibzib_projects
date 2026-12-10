@@ -13,7 +13,7 @@ COPY alembic.ini ./
 FROM app-base AS chess-worker
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends stockfish \
+    && apt-get install -y --no-install-recommends stockfish zstd \
     && rm -rf /var/lib/apt/lists/*
 ENV CHESS_STOCKFISH=/usr/games/stockfish
 CMD ["python", "-m", "app.services.chess.worker"]

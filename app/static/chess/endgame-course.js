@@ -1,4 +1,4 @@
-import {drawBoard, updateReviewBoard} from "./board.js?v=9";
+import {drawBoard, updateReviewBoard} from "./board.js?v=10";
 
 const modes = [["main", "Теория"], ["contrast", "Варианты"], ["practice", "Практика"]];
 const symbols = ["♚", "♟", "♜", "♞", "♛"];

@@ -1,0 +1,31 @@
+.puzzles-main .page-intro {margin-bottom: 18px}
+.puzzle-setup {margin-bottom: 18px; padding: 16px 18px}
+.puzzle-setup form {display:grid;grid-template-columns:minmax(170px,1.7fr) minmax(120px,1fr) minmax(110px,.65fr) auto;align-items:end;gap:12px}
+.puzzle-setup label {min-width:0;display:grid;gap:6px;font-size:13px;font-weight:650}
+.puzzle-setup .control {width:100%;max-width:100%;text-overflow:ellipsis}
+.puzzle-workspace {display:grid;grid-template-columns:minmax(0,620px) minmax(240px,410px);gap:clamp(14px,3vw,36px);align-items:start}
+.puzzle-board-column {min-width:0}
+.puzzle-board-column .board-spot {max-width:none}
+.puzzle-coach h2 {margin:0;font-size:clamp(24px,3.4vw,35px);line-height:1.1}
+.puzzle-coach p {margin:10px 0;line-height:1.5}
+.puzzle-coach .puzzle-feedback {min-height:2.9em;color:var(--green-dark)}
+.puzzle-meta {display:flex;flex-wrap:wrap;gap:7px 12px;font-size:13px;color:var(--muted)}
+.puzzle-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:15px}
+.puzzle-actions a {color:var(--green-dark)}
+.puzzle-track {display:grid;grid-template-columns:repeat(auto-fit,minmax(12px,1fr));gap:4px;align-items:center;margin:14px 0 20px;padding:0;list-style:none}
+.puzzle-track li {height:6px;border-radius:4px;background:var(--line)}
+.puzzle-track li[aria-current] {background:#ad762d}
+.puzzle-track li[data-result=clean] {background:var(--green)}
+.puzzle-track li[data-result=assisted] {background:#899964}
+.puzzle-track li[data-result=missed] {background:var(--red)}
+.puzzle-credit {margin:18px 0 30px;font-size:13px;color:var(--muted)}
+.puzzle-credit a {color:inherit}
+@media (max-width:760px) {
+  .puzzle-workspace {grid-template-columns:1fr;gap:12px}
+  .puzzle-board-column {max-width: min(100%,510px);width:100%;justify-self:center}
+}
+@media (max-width:560px) {
+  .puzzle-setup form {grid-template-columns:1fr 1fr;gap:9px}
+  .puzzle-setup label:first-child {grid-column:1/-1}
+  .puzzle-setup button {grid-column:1/-1}
+}

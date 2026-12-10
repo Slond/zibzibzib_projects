@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Шахматные задачи</title>
+  {% if has_cm_board %}
+  <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/chessboard.css">
+  <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/extensions/markers/markers.css">
+  <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/extensions/arrows/arrows.css">
+  {% endif %}
+  <link rel="stylesheet" href="/static/chess/styles.css?v=9">
+  <link rel="stylesheet" href="/static/chess/puzzles.css?v=1">
+  <script defer src="/static/chess/pieces.js"></script>
+  <script type="module" src="/static/chess/puzzles.js?v=1"></script>
+</head>
+<body data-cm-board="{{ 'true' if has_cm_board else 'false' }}">
+<header class="top"><div class="shell">
+  <div class="brand-group">
+    <a class="site-back" href="/">‹ Назад к дэшборду</a>
+    <a class="brand brand-link" href="/chess"><span class="brand-mark" aria-hidden="true">♞</span>Шахматный тьютор</a>
+  </div>
+  <nav aria-label="Разделы"><a class="nav-button" href="/chess">Тьютор</a><a class="nav-button" href="/chess/puzzles" aria-current="page">Задачи</a></nav>
+</div></header>
+<main class="shell puzzles-main">
+  <div class="page-intro"><div><h1>Шахматные задачи</h1>
+    <p class="intro-sub" id="puzzle-total" aria-live="polite">Загружаем каталог…</p></div></div>
+  <div id="puzzle-error" class="error" role="alert" hidden></div>
+  <section class="panel puzzle-setup" aria-label="Параметры серии">
+    <form id="puzzle-form">
+      <label>Тема<select name="theme" id="puzzle-theme" class="control" disabled></select></label>
+      <label>Сложность<select name="level" id="puzzle-level" class="control" disabled></select></label>
+      <label>Серия<select name="size" class="control"><option value="1">Одна задача</option><option value="5">5 задач</option><option value="10" selected>10 задач</option><option value="20">20 задач</option></select></label>
+      <button class="button" id="puzzle-start" type="submit" disabled>Начать</button>
+    </form>
+  </section>
+  <div class="puzzle-workspace">
+    <section class="puzzle-board-column" aria-label="Шахматная позиция"><div class="board-spot" id="puzzle-board"></div></section>
+    <aside id="puzzle-coach" class="panel puzzle-coach"></aside>
+  </div>
+  <footer class="puzzle-credit"><a href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener">Источник задач · Lichess, CC0</a></footer>
+</main>
+</body>
+</html>
