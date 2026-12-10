@@ -1,4 +1,5 @@
 const files = "abcdefgh";
+const promotionPieces = {q: "Ферзь", n: "Конь", r: "Ладья", b: "Слон"};
 let cmLoad;
 const vendor = new URL("./vendor/cm-chessboard/", import.meta.url).href;
 if (document.body.dataset.cmBoard === "true") {
@@ -29,7 +30,95 @@ function showBadge(host, orientation, square, symbol) {
   host.append(badge);
 }
 
-export function drawBoard(host, fen, {orientation = "white", highlight = "", arrow = "", warningArrow = "", badge, hint, playable, move} = {}) {
+function markPromotionOrigin(host, square) {
+  host.querySelectorAll(".promotion-origin").forEach(piece => piece.classList.remove("promotion-origin"));
+  if (square) {
+    const source = '[data-square="' + square + '"]';
+    host.querySelectorAll(".tile-square" + source + " .chess-piece, g[data-piece]" + source)
+      .forEach(piece => piece.classList.add("promotion-origin"));
+  }
+}
+
+function showPromotion(host, fen, orientation, promotion) {
+  const previous = host.querySelector(".board-promotion");
+  if (!previous && !promotion) return;
+  const key = promotion?.moves.join(" ");
+  if (key && previous?.dataset.moves === key) {
+    if (!previous.contains(document.activeElement)) previous.querySelector("button").focus({preventScroll: true});
+    return;
+  }
+  previous?.remove();
+  markPromotionOrigin(host);
+  if (!key) return;
+
+  const [first] = promotion.moves;
+  const from = first.slice(0, 2);
+  const to = first.slice(2, 4);
+  const file = files.indexOf(to[0]);
+  const top = to[1] === (orientation === "white" ? "8" : "1");
+  const white = fen.split(" ")[1] === "w";
+  const layer = document.createElement("div");
+  layer.className = "board-promotion";
+  layer.dataset.moves = key;
+  layer.dataset.from = from;
+  const panel = document.createElement("div");
+  panel.className = "promotion-panel " + (top ? "promotion-top" : "promotion-bottom");
+  panel.style.left = (orientation === "white" ? file : 7 - file) * 12.5 + "%";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", "Превращение пешки на " + to);
+  layer.append(panel);
+  host.append(layer);
+  markPromotionOrigin(host, from);
+
+  function close(callback) {
+    if (!layer.isConnected) return;
+    showPromotion(host, fen, orientation);
+    host.tabIndex = -1;
+    host.focus({preventScroll: true});
+    callback();
+  }
+
+  function option(label, markup, select, className) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.innerHTML = markup;
+    button.addEventListener("click", () => close(select));
+    panel.append(button);
+  }
+
+  for (const [kind, name] of Object.entries(promotionPieces)) {
+    const uci = promotion.moves.find(move => move[4] === kind);
+    if (!uci) continue;
+    const icon = cmLoad ?
+      '<svg class="chess-piece" viewBox="0 0 40 40" aria-hidden="true"><use href="' +
+      vendor + 'assets/pieces/standard.svg#' + (white ? "w" : "b") + kind + '"></use></svg>' :
+      window.ChessPieces.markup(white ? kind.toUpperCase() : kind);
+    option(name, icon, () => promotion.choose(uci), "promotion-piece");
+  }
+  option("Отменить превращение", '<span aria-hidden="true">×</span>', promotion.cancel, "promotion-cancel");
+  layer.addEventListener("click", event => {
+    if (event.target === layer) close(promotion.cancel);
+  });
+  panel.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close(promotion.cancel);
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      event.stopPropagation();
+      const buttons = [...panel.querySelectorAll("button")];
+      const direction = (event.key === "ArrowDown" ? 1 : -1) * (top ? 1 : -1);
+      buttons[(buttons.indexOf(event.target) + direction + buttons.length) % buttons.length].focus();
+    }
+  });
+  panel.querySelector("button").focus({preventScroll: true});
+}
+
+export function drawBoard(host, fen, {orientation = "white", highlight = "", arrow = "", warningArrow = "", badge, hint, playable, move, promotion} = {}) {
   const squares = squareNames(fen);
   if (orientation === "black") squares.reverse();
   const keyboardBoard = document.createElement("div");
@@ -85,6 +174,7 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
       '" stroke="currentColor" stroke-width=".16" marker-end="url(#' + tipId + ')"/></svg>');
   }
   showBadge(host, orientation, highlight?.slice(2, 4), badge);
+  showPromotion(host, fen, orientation, promotion);
   if (!cmLoad) return;
   cmLoad.then(modules => {
     if (!modules || !host.isConnected || !host.contains(keyboardBoard)) return;
@@ -131,6 +221,8 @@ export function drawBoard(host, fen, {orientation = "white", highlight = "", arr
       }
       keyboardBoard.hidden = true;
       host.chessboard = board;
+      const promoting = host.querySelector(".board-promotion");
+      if (promoting) markPromotionOrigin(host, promoting.dataset.from);
     } catch (error) {
       board?.destroy();
       siteBoard.remove();
@@ -146,5 +238,6 @@ export function updateReviewBoard(host, fen, options) {
     host.dataset.fen = fen;
     host.chessboard.setPosition(fen, !window.ChessPieces.reducedMotion());
   }
+  showPromotion(host, fen, options.orientation, options.promotion);
   return true;
 }

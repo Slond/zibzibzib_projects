@@ -388,6 +388,9 @@ def test_endgame_course_study_and_practice_lines_are_legal():
             for variant in range(len(catalog["variants"])):
                 data = endgame_course.details(lesson["id"], variant)
                 main, contrast = data["main"], data["contrast"]
+                if variant == 0:
+                    assert all(entry["explained"] for entry in main[1:])
+                    assert contrast[data["split"]]["explained"]
                 assert main[0]["fen"] == contrast[0]["fen"]
                 assert main[data["split"]]["uci"] != contrast[data["split"]]["uci"]
                 player = main[0]["fen"].split()[1]
@@ -412,3 +415,12 @@ def test_endgame_course_underpromotion_avoids_stalemate():
     assert saavedra["main"][split]["san"] == "c8=R"
     assert saavedra["contrast"][split]["san"] == "c8=Q"
     assert saavedra["contrast"][-1]["outcome"] == "Пат"
+
+
+def test_philidor_explains_when_the_rook_switches_to_rear_checks():
+    from app.services.chess import endgame_course
+
+    moves = endgame_course.details("philidor", 0)["main"]
+    assert moves[1]["uci"] == "h6b6" and "шестую горизонталь" in moves[1]["comment"]
+    assert moves[2]["uci"] == "e5e6" and "Пора менять план" in moves[2]["comment"]
+    assert moves[3]["uci"] == "b6b1" and "шаховать с тыла" in moves[3]["comment"]

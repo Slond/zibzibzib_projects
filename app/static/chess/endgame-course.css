@@ -95,7 +95,12 @@
 .endgame-explanation p + p { margin-top: 11px; }
 .endgame-explanation .toolbar { margin: 15px 0 0; }
 .endgame-explanation .button { white-space: normal; }
-.endgame-rule { font-weight: 650; }
+.endgame-move-explanation { display: flex; align-items: baseline; gap: 10px; color: var(--green-dark); }
+.endgame-move-explanation strong { font-size: 19px; }
+.endgame-move-explanation span { color: var(--muted); font-size: 13px; }
+.endgame-explanation details { margin-top: 14px; }
+.endgame-explanation details p { margin-top: 8px; }
+.endgame-explanation summary { cursor: pointer; color: var(--green-dark); font-weight: 650; }
 .endgame-feedback { color: #395443; }
 .endgame-outcome { font-weight: 650; }
 .endgame-notation { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }

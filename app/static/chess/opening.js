@@ -66,8 +66,6 @@ export function theoryView(study, {html, button}) {
     (engine?.candidates?.length ? '<ul class="theory-variations">' + engine.candidates.map((candidate, index) =>
       '<li>' + button(candidate.line.map(move => move.san).join(" "), "theory-engine", index, "theory-line") +
       '<span class="theory-score">' + html(formatScore(candidate.score)) + '</span></li>').join("") + "</ul>" : "") + '</section>';
-  const promotion = study.promotion ? '<div class="toolbar" aria-label="Выбор фигуры">' +
-    Object.entries({q:"Ферзь", r:"Ладья", b:"Слон", n:"Конь"}).map(([key, name]) => button(name, "theory-promote", key, "chip")).join("") + "</div>" : "";
   const verified = trap ? '<section class="theory-subsection theory-trap"><h3>' + html(trap.title) + '</h3>' +
     '<p><strong>' + html(trap.label) + '</strong> ' + html(trap.detail) + '</p>' +
     (trap.prevention ? '<p>' + html(trap.prevention) + '</p>' : "") +
@@ -95,7 +93,7 @@ export function theoryView(study, {html, button}) {
     button("Ошибки и ловушки", "theory-errors", "", "button text") + '</div>' +
     '<div class="layout-review"><div class="theory-board-column"><div class="board-with-eval"><div class="position-eval" id="theory-eval">' +
     scoreBar + '</div><div class="board-spot" id="board"></div></div><div class="theory-board-status"><span role="status">' + positionText + '</span>' +
-    button("Развернуть доску", "theory-rotate", "", "button text") + '</div>' + promotion + '<div class="theory-history">' + history +
+    button("Развернуть доску", "theory-rotate", "", "button text") + '</div><div class="theory-history">' + history +
     '</div>' + moveButtons + '</div><div class="theory-sidebar">' + selectLine + summary + verified + notes + catalog + analysis +
     '</div></div></section><section class="panel theory-mistakes" id="theory-mistakes"><h2>Типичные ошибки и ловушки</h2>' +
     (errors ? '<div class="theory-examples">' + errors + '</div>' :

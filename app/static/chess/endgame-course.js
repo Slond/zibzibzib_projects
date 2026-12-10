@@ -1,7 +1,6 @@
-import {drawBoard, updateReviewBoard} from "./board.js?v=8";
+import {drawBoard, updateReviewBoard} from "./board.js?v=9";
 
-const modes = [["main", "Теория"], ["contrast", "Сравнение"], ["practice", "Практика"]];
-const pieces = {q: "Ферзь", r: "Ладья", b: "Слон", n: "Конь"};
+const modes = [["main", "Теория"], ["contrast", "Варианты"], ["practice", "Практика"]];
 const symbols = ["♚", "♟", "♜", "♞", "♛"];
 
 export function endgameCourse({api, html, isActive, refreshView}) {
@@ -21,7 +20,7 @@ export function endgameCourse({api, html, isActive, refreshView}) {
   let result = "";
   let usedSolution = false;
   let feedback = "";
-  let promotion = [];
+  let promotion = null;
   let progress = {};
   let resume;
   let version = 0;
@@ -69,7 +68,7 @@ export function endgameCourse({api, html, isActive, refreshView}) {
     usedSolution = false;
     finalPosition = null;
     feedback = "";
-    promotion = [];
+    promotion = null;
   }
 
   async function open(id, position = 0, nextMode = "main", step = 0) {
@@ -140,33 +139,31 @@ export function endgameCourse({api, html, isActive, refreshView}) {
         'aria-current="' + (ply === index ? "step" : "false") + '"')).join("") + '</div>';
   }
 
-  function translateHint() {
-    return variant === 0 ? lesson.hint : "Обрати внимание на фигуру, выделенную на доске.";
+  function practiceHint(next) {
+    const from = next.uci.slice(0, 2);
+    const to = next.uci.slice(2, 4);
+    const explanation = variant === 0 && ply === 0 ? lesson.hint : next.comment;
+    return next.san + " (" + from + " → " + to + "). " + explanation;
   }
 
   function playerView() {
     const entries = line();
     const entry = finalPosition ?? entries[ply];
     const side = entry.fen.split(" ")[1] === "b" ? "Ход чёрных" : "Ход белых";
-    const theoryNote = ply ? entry.comment : variant === 0 ? lesson.rule : "Повтори тот же приём в изменённой позиции.";
-    const started = ply > 0;
     const finished = ply === entries.length - 1;
-    const note = mode === "contrast"
-      ? (ply < lesson.split ? "С этой позиции можно сравнить два плана. Посмотри, как меняется ответ соперника." : lesson.correction)
-      : lesson.explanation;
+    const comparing = mode === "contrast" && ply >= lesson.split;
     const phase = mode === "practice" ? (result ? "Готово" : busy ? "Ответ соперника" : "Твой ход") :
-      (mode === "contrast" && ply >= lesson.split ? "Что изменилось" : "Что происходит на доске");
+      comparing ? "Что меняется" : ply ? "Зачем этот ход" : "План игры";
     const boardControls = mode === "practice" ? "" : moveList(entries) +
       '<div class="endgame-navigation">' +
       controls("‹ Назад", "previous", "", "button outline", ply <= 0 ? "disabled" : "") +
       '<span>Ход ' + ply + ' из ' + (entries.length - 1) + '</span>' +
       controls("Дальше ›", "next", "", "button", finished ? "disabled" : "") + '</div>';
     const practice = '<p>' + html(lesson.goal) + '</p><p class="endgame-feedback" role="status">' +
-      html(feedback || (result ? "Ты прошёл учебную линию." : hint ? translateHint() : "Сыграй на доске. Ответ соперника появится автоматически.")) + '</p>' +
-      (promotion.length ? '<div class="toolbar" aria-label="Превращение пешки">' + promotion.map(uci =>
-        controls(pieces[uci[4]], "promote", uci, "button outline")).join("") + '</div>' : '') +
+      html(promotion ? "Выбери фигуру на доске." : feedback || (result ? "Ты прошёл учебную линию." :
+        hint ? practiceHint(entries[ply + 1]) : "Сыграй на доске. Ответ соперника появится автоматически.")) + '</p>' +
       '<div class="toolbar">' +
-      (!result ? controls(hint ? "Показать ход" : "Подсказка", "hint", "", "button outline", busy ? "disabled" : "") : "") +
+      (!result ? controls(hint ? "Показать ход" : "Подсказка", "hint", "", "button outline", busy || promotion ? "disabled" : "") : "") +
       (result ? controls("Ещё раз", "mode", "practice") : "") +
       (result && variant === 0 ? controls("Зеркальная позиция", "variant", "1") : "") +
       (result && lesson.next ? controls("Следующий урок ›", "open", lesson.next, "button") : "") +
@@ -174,11 +171,16 @@ export function endgameCourse({api, html, isActive, refreshView}) {
     const fork = ply === lesson.split - 1 ? '<div class="endgame-fork" aria-label="Варианты хода">' +
       controls("Основная линия · " + lesson.main[lesson.split].san, "branch", "main", "button outline") +
       controls("Для сравнения · " + lesson.contrast[lesson.split].san, "branch", "contrast", "button outline") + '</div>' : "";
-    const study = '<p class="endgame-rule">' + html(theoryNote) + '</p>' +
-      (variant === 0 && (mode === "contrast" || started) ? '<p>' + html(note) + '</p>' : '') +
+    const studyText = !ply ?
+      '<p>' + html(variant === 0 ? lesson.rule : lesson.goal) + '</p>' +
+        (variant === 0 ? '<details><summary>Как работает приём</summary><p>' + html(lesson.explanation) + '</p></details>' : "") :
+      '<p class="endgame-move-explanation"><strong>' + html(entry.san) + '</strong><span>' +
+        html(entry.uci.slice(0, 2) + " → " + entry.uci.slice(2, 4)) + '</span></p><p>' + html(entry.comment) + '</p>' +
+        (variant === 0 && comparing && !entry.explained ? '<p>' + html(lesson.correction) + '</p>' : "");
+    const study = studyText +
       (entry.outcome ? '<p class="endgame-outcome">' + html(entry.outcome) + '</p>' : "") + fork +
       '<div class="toolbar">' +
-      (mode === "main" ? controls("Сравнить линию", "mode", "contrast") : controls("Вернуться к теории", "mode", "main")) +
+      (mode === "main" ? controls("Сравнить варианты", "mode", "contrast") : controls("Вернуться к теории", "mode", "main")) +
       controls("Попробовать самому", "mode", "practice", "button") + '</div>';
     const variants = '<label class="endgame-variant">Позиция<select class="control" data-course-variant>' +
       catalog.variants.map((label, index) => '<option value="' + index + '"' + (variant === index ? " selected" : "") +
@@ -216,8 +218,9 @@ export function endgameCourse({api, html, isActive, refreshView}) {
     const options = {orientation: lesson.orientation, highlight: entry.uci,
       arrow: (mode === "main" || mode === "practice" && hint) ? next?.uci : "",
       warningArrow: mode === "contrast" && ply === lesson.split - 1 ? next?.uci : "",
-      playable: square => mode === "practice" && !result && !busy && !promotion.length &&
+      playable: square => mode === "practice" && !result && !busy && !promotion &&
         Boolean(lesson.main[ply] && Object.keys(lesson.main[ply].legal).some(uci => uci.startsWith(square))),
+      promotion,
       move};
     if (previousHost?.chessboard && key === hostKey) {
       host.replaceWith(previousHost);
@@ -245,7 +248,7 @@ export function endgameCourse({api, html, isActive, refreshView}) {
 
   async function attempt(uci) {
     if (mode !== "practice" || result || busy) return;
-    promotion = [];
+    promotion = null;
     const entries = lesson.main;
     const current = entries[ply];
     const after = current.legal[uci];
@@ -288,17 +291,17 @@ export function endgameCourse({api, html, isActive, refreshView}) {
     ply++;
     if (ply === entries.length - 1) finish(entries[ply].san + " · Учебная линия пройдена.");
     else {
-      feedback = "Ответ соперника — " + entries[ply].san + ". Твой ход.";
+      feedback = "Ответ соперника — " + entries[ply].san + ". " + entries[ply].comment;
       repaint();
     }
   }
 
   function move(from, to) {
-    if (mode !== "practice" || busy || result) return;
+    if (mode !== "practice" || busy || result || promotion) return;
     const uci = from + to;
     const matching = Object.keys(lesson.main[ply].legal).filter(candidate => candidate.startsWith(uci));
     if (matching.length > 1) {
-      promotion = matching;
+      promotion = {moves: matching, choose: attempt, cancel: () => { promotion = null; repaint(); }};
       repaint();
     } else {
       attempt(matching[0] ?? uci);
@@ -315,6 +318,7 @@ export function endgameCourse({api, html, isActive, refreshView}) {
   function release() {
     host?.chessboard?.destroy();
     host = null;
+    promotion = null;
   }
 
   function action(key, value) {
@@ -350,7 +354,7 @@ export function endgameCourse({api, html, isActive, refreshView}) {
       open(lesson.id, Number(value), mode);
     } else if (key === "previous" || key === "next" || key === "step") {
       go(key === "step" ? Number(value) : ply + (key === "previous" ? -1 : 1));
-    } else if (key === "hint" && !busy && !result) {
+    } else if (key === "hint" && !busy && !result && !promotion) {
       if (hint) {
         const next = lesson.main[ply + 1];
         usedSolution = true;
@@ -358,12 +362,9 @@ export function endgameCourse({api, html, isActive, refreshView}) {
         return;
       } else {
         feedback = "";
-        promotion = [];
         hint = true;
       }
       repaint();
-    } else if (key === "promote" && promotion.includes(value)) {
-      attempt(value);
     }
   }
 

@@ -1,8 +1,8 @@
-import {drawBoard, updateReviewBoard} from "./board.js?v=8";
-import {endgameCourse} from "./endgame-course.js?v=8";
+import {drawBoard, updateReviewBoard} from "./board.js?v=9";
+import {endgameCourse} from "./endgame-course.js?v=9";
 import {dateTicks, evaluationBar, evaluationChart, marks, moveGrade, notation, stepButton} from "./review.js?v=3";
 import {archiveBounds, nextOpeningSort, openingGroups, orderedOpenings} from "./tables.js?v=3";
-import {matchingOpeningMoves, theoryView} from "./opening.js?v=6";
+import {matchingOpeningMoves, theoryView} from "./opening.js?v=9";
 import {catalogResults, openingCatalogView} from "./opening-catalog.js?v=5";
 
 const $ = id => document.getElementById(id);
@@ -435,13 +435,11 @@ function exerciseView() {
   const e = state.exercise;
   const title = exerciseOrientation(e) === "black" ? "Чёрные ходят" : "Белые ходят";
   const instruction = e.kind === "allowed" ? "Найди сильнейший ответ соперника." : "Найди сильнейший ход в этой позиции.";
-  const promotion = e.promotion ? '<div class="toolbar" aria-label="Выбрать фигуру для превращения">' +
-    [["q", "Ферзь"], ["r", "Ладья"], ["b", "Слон"], ["n", "Конь"]].map(([type, name]) =>
-      button(name, "promote", type, "chip")).join("") + "</div>" : "";
   let feedback = "Выбери фигуру и поле назначения.";
   if (e.cursor < 0) feedback = "Ход партии · " + (e.positions[e.root + e.cursor].san || "начальная позиция");
   else if (e.solved) feedback = (e.revealed ? "Решение — " : "Верно — ") + e.line[0].san + ".";
   else if (e.hinted) feedback = "Начни с поля " + e.line[0].uci.slice(0, 2) + ".";
+  if (e.promotion) feedback = "Выбери фигуру на доске.";
   const line = e.solved ? '<div class="exercise-line" aria-label="Линия Stockfish">' +
     e.line.map((move, i) => '<button type="button" class="chip" data-action="exercise-step" data-value="' +
       (i + 1) + '" aria-pressed="' + (e.cursor === i + 1) + '">' + html(move.san) + "</button>").join("") + '</div>' : "";
@@ -449,8 +447,8 @@ function exerciseView() {
   const last = e.cursor >= (e.solved ? e.line.length : 0);
   return '<section class="panel"><div class="detail-heading">' + button("Назад", "back") + "<h2>" + title + "</h2></div>" +
     '<div class="layout-review"><div class="exercise-board-column">' + boardColumn() + '</div><div><p>' + instruction + '</p>' +
-    '<div class="feedback" role="status" id="feedback">' + html(feedback) + '</div>' + promotion + '<div class="toolbar">' +
-    (!e.solved ? button(e.hinted ? "Показать правильный ход" : "Подсказка", "hint") : "") +
+    '<div class="feedback" role="status" id="feedback">' + html(feedback) + '</div><div class="toolbar">' +
+    (!e.solved && !e.promotion ? button(e.hinted ? "Показать правильный ход" : "Подсказка", "hint") : "") +
     gameLink(e.game_id, "Показать партию", "exercise-review") + '</div>' + line +
     reviewButtons(first, first, last, last) + "</div></div></section>";
 }
@@ -493,7 +491,9 @@ function render() {
       study.trap.moves.every((uci, i) => study.path[i] === uci) ? study.trap.bad : "";
     const warningArrow = bad !== arrow && legal.includes(bad) ? bad : "";
     const options = {orientation: study.orientation, highlight: entry?.uci, arrow, warningArrow,
-      playable: square => !state.theory?.loading && state.theory?.position?.legal.some(uci => uci.startsWith(square)),
+      playable: square => state.theory === study && !study.loading && !study.promotion &&
+        study.position?.legal.some(uci => uci.startsWith(square)),
+      promotion: study.promotion,
       move: (from, to) => tryTheoryMove(from + to).catch(error => alertMessage(error.message)),
     };
     if (entry && theoryBoard) {
@@ -511,7 +511,8 @@ function render() {
     drawBoard($("board"), e.cursor === 0 ? e.fen : entry.fen, {
       orientation, highlight: entry?.uci,
       hint: e.cursor === 0 && e.hinted && !e.solved ? e.line[0].uci.slice(0, 2) : "",
-      playable: !e.solved && e.cursor === 0 ? square => !e.animating && pieceColor(e.fen, square) === orientation : null,
+      playable: !e.solved && e.cursor === 0 ? square => !e.animating && !e.promotion && pieceColor(e.fen, square) === orientation : null,
+      promotion: e.promotion,
       move: (from, to) => attempt(from + to)
     });
   } else if (state.game) {
@@ -835,8 +836,13 @@ async function tryTheoryMove(uci) {
   if (!study || !study.position || study.loading) return;
   const legal = study.position.legal;
   if (legal.includes(uci)) return followTheory([uci]);
-  if (uci.length === 4 && legal.some(move => move.length === 5 && move.startsWith(uci))) {
-    study.promotion = uci;
+  const promotions = legal.filter(move => move.length === 5 && move.slice(0, 4) === uci);
+  if (promotions.length) {
+    study.promotion = {
+      moves: promotions,
+      choose: move => tryTheoryMove(move).catch(error => alertMessage(error.message)),
+      cancel: () => { study.promotion = null; render(); },
+    };
     render();
   } else {
     alertMessage("Этот ход невозможен в текущей позиции.");
@@ -1047,10 +1053,17 @@ async function attempt(move, revealed = false) {
     return;
   }
   const piece = pieceAt(e.fen, from);
-  if (move.length === 4 && ((piece === "P" && to[1] === "8") || (piece === "p" && to[1] === "1"))) {
-    e.promotion = move;
+  const targetSide = pieceColor(e.fen, to);
+  const fileDistance = Math.abs(from.charCodeAt(0) - to.charCodeAt(0));
+  const pawnStep = fileDistance === 0 ? !targetSide : fileDistance === 1 && targetSide && targetSide !== activeSide;
+  if (move.length === 4 && ((piece === "P" && from[1] === "7" && to[1] === "8") ||
+      (piece === "p" && from[1] === "2" && to[1] === "1")) && pawnStep) {
+    e.promotion = {
+      moves: ["q", "n", "r", "b"].map(kind => move + kind),
+      choose: uci => { e.promotion = null; render(); attempt(uci); },
+      cancel: () => { e.promotion = null; render(); },
+    };
     render();
-    $("feedback").textContent = "Выбери фигуру для превращения.";
     return;
   }
   const correct = move === e.line[0].uci;
@@ -1137,7 +1150,6 @@ const actions = {
     const branch = state.theory.engine?.candidates[Number(index)];
     if (branch) return followTheory(branch.line.map(move => move.uci));
   },
-  "theory-promote": piece => tryTheoryMove(state.theory.promotion + piece),
   "theory-errors": () => $("theory-mistakes").scrollIntoView({block: "start"}),
   "theory-trap": selectTheoryTrap,
   "theory-trap-line": kind => {
@@ -1197,12 +1209,6 @@ const actions = {
     if (reveal) return attempt(e.line[0].uci, true);
   },
   "exercise-step": value => exerciseStep(Number(value)),
-  promote: type => {
-    const move = state.exercise.promotion + type;
-    state.exercise.promotion = null;
-    render();
-    return attempt(move);
-  },
   variation: key => showVariation(key),
   "variation-move": value => {
     const [key, index] = value.split(":");
