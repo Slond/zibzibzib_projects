@@ -164,7 +164,7 @@ def play(row, step, action, uci=None):
                 "game_url": row["game_url"]}
 
     try:
-        played = board.parse_uci(uci)
+        played = expected if action == "next" else board.parse_uci(uci)
     except ValueError:
         return {"status": "illegal"}
     if played != expected:
@@ -179,3 +179,18 @@ def play(row, step, action, uci=None):
     response = None if done else position(board, board.parse_uci(moves[index + 1]))
     return {"status": "correct", "position": player_position, "reply": response, "done": done,
             "game_url": row["game_url"] if done else None}
+
+
+def near_rating(db, theme, rating, size, exclude):
+    # Search indexed difficulty groups near the player's level before widening.
+    ranges = [(low, high - 1) for low, (_, high) in zip(
+        (0, *(ceiling for _, ceiling in BANDS[:-1])), BANDS)]
+    distance = lambda i: max(ranges[i][0] - rating, rating - ranges[i][1], 0)
+    candidates = []
+    for i in sorted(range(len(BANDS)), key=distance):
+        if candidates and distance(i) > 200 and len(candidates) >= size:
+            break
+        ids = series(db, theme, BANDS[i][0], max(30, size * 3), exclude)
+        candidates.extend(puzzle_row(db, identity) for identity in ids)
+    candidates.sort(key=lambda row: abs(row["rating"] - rating))
+    return [row["source_id"] for row in candidates[:size]]

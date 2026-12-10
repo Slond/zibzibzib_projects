@@ -25,6 +25,8 @@ let complete = false;
 let over = false;
 let link;
 let startRequest;
+let rating;
+let change = "";
 
 async function request(path, body) {
   const options = {headers: {Accept: "application/json"}};
@@ -60,6 +62,15 @@ function safeLink(value) {
   }
 }
 
+function renderRating() {
+  if (!rating) return;
+  byId("puzzle-rating-value").textContent = formatter.format(rating.rating);
+  const remaining = rating.target - rating.calibration;
+  byId("puzzle-calibration-progress").textContent = remaining
+    ? "Калибровка · " + rating.calibration + " из " + rating.target : "Калибровка завершена";
+  byId("puzzle-calibrate").hidden = !remaining;
+}
+
 function renderCoach() {
   if (!session || !puzzle) {
     coach.innerHTML = '<h2>' + (busy ? "Загружаем серию" : "Начни с любой темы") + '</h2><p>Выбери сложность и число задач. Ответ соперника появится на доске автоматически.</p>';
@@ -82,11 +93,12 @@ function renderCoach() {
   coach.innerHTML = '<div class="puzzle-meta"><span>Задача ' + (index + 1) + ' из ' + session.ids.length +
     '</span><span>Сложность ' + puzzle.rating + '</span></div>' + track + '<h2>' + title + '</h2><p class="puzzle-feedback" role="status">' +
     text(promotion ? "Выбери фигуру на доске." : feedback || "Найди сильнейший ход.") + "</p>" +
+    (change ? '<p class="puzzle-rating-change">' + text(change) + '</p>' : '') +
     (complete ? '<div class="puzzle-meta">' + puzzle.topics.map(topic => '<span>' + text(topic) + '</span>').join("") + '</div>' : '') +
     '<div class="puzzle-actions">' +
     (complete ? button(index === session.ids.length - 1 ? "Результат серии" : "Следующая задача", "next", false) +
       (game ? '<a class="button text" href="' + text(game) + '" target="_blank" rel="noopener">Исходная партия</a>' : "") :
-      button("Подсказка", "hint", true, busy || Boolean(promotion)) +
+      button(hint ? "Сыграть следующий ход" : "Подсказка", "hint", true, busy || Boolean(promotion)) +
       button("Показать решение", "reveal", true, busy || Boolean(promotion)) + button("Пропустить", "skip", true, busy || Boolean(promotion))) +
     "</div>";
 }
@@ -148,9 +160,18 @@ async function perform(action, uci) {
   renderCoach();
 
   try {
-    const data = await request("/" + identity + "/action", {step, action, move: uci});
+    const data = await request("/" + identity + "/action", {step, action, move: uci, attempt: puzzle.attempt});
     if (active !== session || puzzle?.id !== identity) return;
-    if (action === "hint") {
+    if (data.profile) {
+      rating = data.profile;
+      change = data.rated
+        ? "Рейтинг " + (data.delta > 0 ? "+" : "") + data.delta : "Повторная задача · рейтинг без изменений";
+      renderRating();
+    }
+    if (action === "skip") {
+      feedback = "Задача пропущена.";
+      finish("missed", data.game_url);
+    } else if (action === "hint" && data.square) {
       helped = true;
       hint = data.square;
       feedback = "Обрати внимание на фигуру на " + data.square + ".";
@@ -166,6 +187,7 @@ async function perform(action, uci) {
       }
       finish("missed", data.game_url);
     } else if (data.status === "correct") {
+      helped = helped || Boolean(data.shown);
       hint = "";
       entry = data.position;
       feedback = data.done ? (helped ? "Решена с подсказкой или после ошибки." : "Решена с первой попытки.") : "Верно. Ход соперника.";
@@ -175,7 +197,8 @@ async function perform(action, uci) {
         if (active !== session || puzzle?.id !== identity) return;
         entry = data.reply;
         step++;
-        feedback = "Ответ соперника — " + data.reply.san + ". Твой ход.";
+        feedback = (data.shown ? "Показан ход " + data.position.san + ". " : "") +
+          "Ответ соперника — " + data.reply.san + ". Твой ход.";
       } else {
         finish(helped ? "assisted" : "clean", data.game_url);
       }
@@ -211,11 +234,12 @@ async function loadPuzzle(current) {
   promotion = null;
   feedback = "";
   helped = false;
+  change = "";
   step = 0;
   puzzle = null;
   renderCoach();
   try {
-    const item = await request("/" + current.ids[index]);
+    const item = await request("/" + current.ids[index] + "/start", {});
     if (current !== session) return;
     puzzle = item;
     entry = {fen: item.initial_fen};
@@ -237,16 +261,17 @@ async function loadPuzzle(current) {
   }
 }
 
-async function startSeries() {
+async function startSeries(calibration = false) {
   if (startRequest) return;
   showError();
   byId("puzzle-start").disabled = true;
+  byId("puzzle-calibrate").disabled = true;
   const fields = new FormData(form);
   const query = {theme: fields.get("theme"), level: fields.get("level"), size: Number(fields.get("size")), exclude: lastSeries};
   startRequest = true;
   try {
-    let {ids} = await request("/series", query);
-    if (ids.length < query.size && lastSeries.length) {
+    let {ids} = await request("/series", {...query, calibration});
+    if (!calibration && ids.length < query.size && lastSeries.length) {
       const extra = await request("/series", {...query, exclude: ids});
       ids = [...ids, ...extra.ids].slice(0, query.size);
     }
@@ -256,20 +281,23 @@ async function startSeries() {
     results = [];
     over = false;
     session = {ids};
-    if (ids.length < query.size) showError("По этим параметрам доступно " + ids.length + " задач.");
+    if (!calibration && ids.length < query.size) showError("По этим параметрам доступно " + ids.length + " задач.");
     await loadPuzzle(session);
   } catch (error) {
     showError(error);
   } finally {
     startRequest = false;
     byId("puzzle-start").disabled = false;
+    byId("puzzle-calibrate").disabled = false;
   }
 }
 
 async function initialize() {
   render();
   try {
-    const catalog = await request("");
+    const [catalog, initialRating] = await Promise.all([request(""), request("/rating")]);
+    rating = initialRating;
+    renderRating();
     const theme = byId("puzzle-theme");
     for (const {label, topics} of catalog.groups) {
       if (!topics.length) continue;
@@ -279,6 +307,7 @@ async function initialize() {
       theme.append(group);
     }
     const level = byId("puzzle-level");
+    level.append(new Option("Мой уровень", "personal"));
     for (const item of catalog.levels) level.append(new Option(item.label, item.id));
     byId("puzzle-total").textContent = formatter.format(catalog.total) + " задач из партий Lichess";
     for (const element of [theme, level, byId("puzzle-start")]) element.disabled = false;
@@ -292,13 +321,12 @@ form.addEventListener("submit", event => {
   event.preventDefault();
   startSeries();
 });
+byId("puzzle-calibrate").addEventListener("click", () => startSeries(true));
 coach.addEventListener("click", event => {
   const action = event.target.closest("[data-puzzle]")?.dataset.puzzle;
   if (action === "restart") startSeries();
   else if (action === "skip" && puzzle && !busy && !complete) {
-    finish("missed");
-    feedback = "Задача пропущена.";
-    render();
+    perform("skip");
   } else if (action === "next" && session && complete && !over) {
     if (index + 1 < session.ids.length) {
       index++;

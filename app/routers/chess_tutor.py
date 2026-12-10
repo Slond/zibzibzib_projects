@@ -16,7 +16,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from app.auth import get_current_user, has_service_access
 from app.database import async_session
-from app.services.chess import endgame_course, insights, opening_theory, puzzles
+from app.services.chess import endgame_course, insights, opening_theory, puzzle_rating, puzzles
 from app.services.chess.archive import profile_from_url
 from app.services.chess.models import ChessGame, ChessLineScore, ChessOpeningAnalysis, ChessProfile
 from app.services.chess.tactics import evidence_text, refresh_legacy_evidence
@@ -359,15 +359,17 @@ PuzzleId = Annotated[str, Field(pattern=r"^[0-9A-Za-z]{5}$")]
 
 class PuzzleSeries(BaseModel):
     theme: str = Field(default="mix", max_length=90)
-    level: Literal["any", "starter", "easy", "medium", "hard", "expert"] = "any"
+    level: Literal["personal", "any", "starter", "easy", "medium", "hard", "expert"] = "any"
     size: Literal[1, 5, 10, 20] = 10
+    calibration: bool = False
     exclude: list[PuzzleId] = Field(default_factory=list, max_length=150)
 
 
 class PuzzleAction(BaseModel):
     step: int = Field(ge=0, le=100)
-    action: Literal["move", "hint", "reveal"] = "move"
+    action: Literal["move", "hint", "reveal", "skip"] = "move"
     move: UciMove | None = None
+    attempt: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")] | None = None
 
 
 def puzzle_database():
@@ -396,9 +398,48 @@ def puzzle_catalog(user=Depends(require_user), database=Depends(puzzle_database)
     return puzzles.catalog(database)
 
 
+async def ensure_puzzle_rating(user_id):
+    with puzzle_rating.state() as db:
+        current = puzzle_rating.profile(db, user_id)
+    if current is not None:
+        return current
+    async with async_session() as session:
+        recent = []
+        for speed in ("bullet", "blitz", "rapid"):
+            statement = (
+                select(ChessGame.rating).join(ChessProfile, ChessProfile.id == ChessGame.profile_id)
+                .where(ChessProfile.user_id == user_id, ChessGame.speed == speed,
+                       ChessGame.rated.is_(True), ChessGame.rating > 0)
+                .order_by(ChessGame.played_at.desc(), ChessGame.id.desc()).limit(1)
+            )
+            rating = await session.scalar(statement)
+            if rating is not None:
+                recent.append(rating)
+    with puzzle_rating.state() as db:
+        return puzzle_rating.initialize(db, user_id, recent)
+
+
+@router.get("/api/puzzles/rating")
+async def personal_puzzle_rating(user=Depends(require_user)):
+    return await ensure_puzzle_rating(user.id)
+
+
 @router.post("/api/puzzles/series")
-def new_puzzle_series(payload: PuzzleSeries, user=Depends(require_user), database=Depends(puzzle_database)):
-    return {"ids": puzzles.series(database, payload.theme, payload.level, payload.size, payload.exclude)}
+async def new_puzzle_series(payload: PuzzleSeries, user=Depends(require_user), database=Depends(puzzle_database)):
+    if payload.level == "personal" or payload.calibration:
+        current = await ensure_puzzle_rating(user.id)
+        size = payload.size
+        theme = payload.theme
+        exclude = payload.exclude
+        if payload.calibration:
+            size = current["target"] - current["calibration"]
+            theme = "mix"
+            with puzzle_rating.state() as db:
+                done = db.execute("SELECT puzzle FROM rated_puzzle WHERE user_id=?", (user.id,))
+                exclude = [row[0] for row in done]
+        ids = await asyncio.to_thread(puzzles.near_rating, database, theme, current["rating"], size, exclude) if size else []
+        return {"ids": ids}
+    return {"ids": await asyncio.to_thread(puzzles.series, database, payload.theme, payload.level, payload.size, payload.exclude)}
 
 
 def load_puzzle(database, identity):
@@ -413,12 +454,25 @@ def first_puzzle_position(identity: PuzzleId, user=Depends(require_user), databa
     return puzzles.start(load_puzzle(database, identity))
 
 
+@router.post("/api/puzzles/{identity}/start")
+async def start_rated_puzzle(identity: PuzzleId, user=Depends(require_user), database=Depends(puzzle_database)):
+    row = load_puzzle(database, identity)
+    await ensure_puzzle_rating(user.id)
+    with puzzle_rating.state() as db:
+        return puzzle_rating.start(db, user.id, row)
+
+
 @router.post("/api/puzzles/{identity}/action")
 def puzzle_move(identity: PuzzleId, payload: PuzzleAction, user=Depends(require_user), database=Depends(puzzle_database)):
     if payload.action == "move" and payload.move is None:
         raise HTTPException(422, "Укажи ход.")
     row = load_puzzle(database, identity)
     try:
+        if payload.attempt:
+            with puzzle_rating.state() as db:
+                return puzzle_rating.action(db, user.id, row, payload.attempt, payload.step, payload.action, payload.move)
+        if payload.action == "skip":
+            return {"done": True}
         return puzzles.play(row, payload.step, payload.action, payload.move)
     except ValueError as error:
         raise HTTPException(422, str(error)) from None

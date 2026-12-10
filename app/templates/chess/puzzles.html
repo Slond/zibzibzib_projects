@@ -10,9 +10,9 @@
   <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/extensions/arrows/arrows.css">
   {% endif %}
   <link rel="stylesheet" href="/static/chess/styles.css?v=9">
-  <link rel="stylesheet" href="/static/chess/puzzles.css?v=1">
+  <link rel="stylesheet" href="/static/chess/puzzles.css?v=2">
   <script defer src="/static/chess/pieces.js"></script>
-  <script type="module" src="/static/chess/puzzles.js?v=1"></script>
+  <script type="module" src="/static/chess/puzzles.js?v=2"></script>
 </head>
 <body data-cm-board="{{ 'true' if has_cm_board else 'false' }}">
 <header class="top"><div class="shell">
@@ -23,8 +23,14 @@
   <nav aria-label="Разделы"><a class="nav-button" href="/chess">Тьютор</a><a class="nav-button" href="/chess/puzzles" aria-current="page">Задачи</a></nav>
 </div></header>
 <main class="shell puzzles-main">
-  <div class="page-intro"><div><h1>Шахматные задачи</h1>
-    <p class="intro-sub" id="puzzle-total" aria-live="polite">Загружаем каталог…</p></div></div>
+  <div class="page-intro puzzle-intro"><div><h1>Шахматные задачи</h1>
+    <p class="intro-sub" id="puzzle-total" aria-live="polite">Загружаем каталог…</p></div>
+    <div class="panel puzzle-personal">
+      <div><span>Рейтинг задач</span><strong id="puzzle-rating-value" aria-live="polite">—</strong>
+        <small id="puzzle-calibration-progress"></small></div>
+      <button type="button" class="button outline" id="puzzle-calibrate" hidden>Начать калибровку</button>
+    </div>
+  </div>
   <div id="puzzle-error" class="error" role="alert" hidden></div>
   <section class="panel puzzle-setup" aria-label="Параметры серии">
     <form id="puzzle-form">

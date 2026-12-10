@@ -29,3 +29,12 @@
   .puzzle-setup label:first-child {grid-column:1/-1}
   .puzzle-setup button {grid-column:1/-1}
 }
+
+.puzzle-personal {display:flex;align-items:center;gap:14px;padding:12px 15px}
+.puzzle-personal span,.puzzle-personal small {display:block;font-size:12px;color:var(--muted)}
+.puzzle-personal strong {display:block;font-size:27px;line-height:1.15;font-variant-numeric:tabular-nums}
+.puzzle-rating-change {font-weight:650;color:var(--green-dark)}
+@media (max-width:720px) {
+  .puzzle-intro {align-items:stretch;flex-direction:column}
+  .puzzle-personal {justify-content:space-between}
+}
