@@ -108,6 +108,15 @@ function piece(square) {
   return parts[(8 - Number(square[1])) * 8 + "abcdefgh".indexOf(square[0])];
 }
 
+const hintPieceNames = {
+  p: "пешку",
+  n: "коня",
+  b: "слона",
+  r: "ладью",
+  q: "ферзя",
+  k: "короля",
+};
+
 function playable(square) {
   const symbol = piece(square);
   return Boolean(puzzle && !busy && !promotion && !complete && !over && symbol && symbol !== "." &&
@@ -174,7 +183,8 @@ async function perform(action, uci) {
     } else if (action === "hint" && data.square) {
       helped = true;
       hint = data.square;
-      feedback = "Обрати внимание на фигуру на " + data.square + ".";
+      const name = hintPieceNames[piece(hint)?.toLowerCase()];
+      feedback = name ? `Посмотри на ${name} на ${hint}.` : `Посмотри на поле ${hint}.`;
     } else if (action === "reveal") {
       hint = "";
       feedback = "Решение · " + data.solution.map(move => move.san).join(" ");
