@@ -98,7 +98,8 @@ function renderHeader() {
   $("intro").innerHTML = "<h1>" + title + '</h1>' + (inOpeningCatalog() ? "" : '<p class="intro-sub">' + description + "</p>");
   $("nav").innerHTML = navigation.map(([key, name]) => '<button type="button" class="nav-button" data-action="nav" data-value="' +
     key + '"' + (key === state.view ? ' aria-current="page"' : "") + ">" + name + "</button>").join("") +
-    '<a class="nav-button" href="/chess/puzzles">Задачи</a>';
+    '<a class="nav-button" href="/chess/puzzles">Задачи</a>' +
+    '<a class="nav-button" href="/chess/drills">Практика</a>';
   $("filters").innerHTML = state.profileId && !state.game && !state.exercise && !state.theory && !inOpeningCatalog() && !inCourse() ?
     '<div class="periods" aria-label="Период">' + periods.map(([key, label]) =>
       '<button class="tab" type="button" aria-pressed="' + (state.period === key && !(state.view === "games" && (state.dateFrom || state.dateTo))) + '" data-action="period" data-value="' + key + '">' + label + "</button>"

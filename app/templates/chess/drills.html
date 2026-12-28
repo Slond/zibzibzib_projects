@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Практика · Шахматный тьютор</title>
+  {% if has_cm_board %}
+  <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/chessboard.css">
+  <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/extensions/markers/markers.css">
+  <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/extensions/arrows/arrows.css">
+  {% endif %}
+  <link rel="stylesheet" href="/static/chess/styles.css?v=9">
+  <link rel="stylesheet" href="/static/chess/drills.css?v=1">
+  <script defer src="/static/chess/pieces.js"></script>
+  <script type="module" src="/static/chess/drills.js?v=1"></script>
+</head>
+<body data-cm-board="{{ 'true' if has_cm_board else 'false' }}">
+<header class="top"><div class="shell">
+  <div class="brand-group">
+    <a class="site-back" href="/">‹ Назад к дэшборду</a>
+    <a class="brand brand-link" href="/chess"><span class="brand-mark" aria-hidden="true">♞</span>Шахматный тьютор</a>
+  </div>
+  <nav aria-label="Разделы">
+    <a class="nav-button" href="/chess">Тьютор</a>
+    <a class="nav-button" href="/chess/puzzles">Задачи</a>
+    <a class="nav-button" href="/chess/drills" aria-current="page">Практика</a>
+  </nav>
+</div></header>
+<main class="shell drill-main">
+  <div class="page-intro"><h1>Практика</h1></div>
+  <nav class="segmented drill-modes" aria-label="Режим практики">
+    <button type="button" class="tab" data-mode="master" aria-pressed="true">Угадай ход гроссмейстера</button>
+    <button type="button" class="tab" data-mode="evaluation" aria-pressed="false">Оценка позиции</button>
+    <button type="button" class="tab" data-mode="tactics" aria-pressed="false">Есть ли здесь тактика?</button>
+  </nav>
+  <div id="drill-error" class="error" role="alert" hidden></div>
+  <div class="drill-layout">
+    <section class="drill-board-column" aria-label="Шахматная позиция">
+      <div id="drill-board" class="board-spot"></div>
+      <div class="review-navigation drill-navigation" id="drill-navigation" aria-label="Навигация по ходам" hidden>
+        <button type="button" class="review-arrow" data-nav="first" aria-label="К началу">|‹</button>
+        <button type="button" class="review-arrow" data-nav="previous" aria-label="Предыдущий ход">‹</button>
+        <button type="button" class="review-arrow" data-nav="next" aria-label="Следующий ход">›</button>
+        <button type="button" class="review-arrow" data-nav="last" aria-label="К концу">›|</button>
+        <button type="button" class="button text" data-nav="position">К позиции задачи</button>
+      </div>
+    </section>
+    <section class="panel drill-panel" aria-labelledby="drill-title">
+      <h2 id="drill-title">Угадай ход гроссмейстера</h2>
+      <p id="drill-instructions" class="sub"></p>
+      <form id="drill-master-form" class="drill-fields">
+        <label for="drill-pgn">PGN партии</label>
+        <input type="file" id="drill-pgn" class="control" accept=".pgn,text/plain,application/x-chess-pgn" required>
+        <label for="drill-side">За кого угадывать</label>
+        <select id="drill-side" class="control">
+          <option value="both">За обе стороны</option>
+          <option value="white">За белых</option>
+          <option value="black">За чёрных</option>
+        </select>
+        <button class="button" type="submit">Загрузить партию</button>
+      </form>
+      <button id="drill-random" class="button" type="button" hidden>Показать позицию</button>
+      <p id="drill-status" class="drill-status" role="status"></p>
+      <div id="drill-info" class="drill-info" hidden></div>
+      <form id="drill-answer" hidden>
+        <fieldset id="drill-bands" class="drill-choices" hidden>
+          <legend>Кто стоит лучше?</legend>
+          <label><input type="radio" name="band" value="2"> Выиграно у белых</label>
+          <label><input type="radio" name="band" value="1"> Лучше у белых</label>
+          <label><input type="radio" name="band" value="0"> Равенство</label>
+          <label><input type="radio" name="band" value="-1"> Лучше у чёрных</label>
+          <label><input type="radio" name="band" value="-2"> Выиграно у чёрных</label>
+        </fieldset>
+        <fieldset id="drill-intents" class="drill-choices" hidden>
+          <legend>Что нужно сделать?</legend>
+          <label><input type="radio" name="intent" value="attack"> Использовать тактику</label>
+          <label><input type="radio" name="intent" value="defense"> Защититься от угрозы</label>
+          <label><input type="radio" name="intent" value="quiet"> Улучшить позицию</label>
+        </fieldset>
+        <details id="drill-reasoning">
+          <summary>Обосновать оценку</summary>
+          <label for="drill-note">Какой план, слабость или фигура определяет твою оценку?</label>
+          <textarea class="control" id="drill-note" maxlength="500" rows="3"></textarea>
+        </details>
+        <button class="button" id="drill-check" type="submit">Проверить ответ</button>
+      </form>
+      <div id="drill-feedback" hidden></div>
+      <div class="drill-actions">
+        <button id="drill-continue" class="button" type="button" hidden></button>
+        <button id="drill-reset" class="button outline" type="button" hidden>Другая партия</button>
+      </div>
+      <div id="drill-notation" hidden></div>
+    </section>
+  </div>
+  <footer class="drill-credit">
+    Позиции из классических партий и каталога Lichess.
+    <a href="https://www.pgnmentor.com/files.html" target="_blank" rel="noopener noreferrer">PGN Mentor</a> ·
+    <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener noreferrer">Lichess</a>
+  </footer>
+</main>
+</body>
+</html>

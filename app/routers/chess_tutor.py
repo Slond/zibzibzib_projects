@@ -17,7 +17,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from app.auth import get_current_user, has_service_access
 from app.database import async_session
-from app.services.chess import endgame_course, insights, opening_theory, puzzle_rating, puzzle_review, puzzles
+from app.services.chess import drill_state, drills, endgame_course, insights, opening_theory, puzzle_rating, puzzle_review, puzzles
 from app.services.chess.archive import profile_from_url
 from app.services.chess.models import ChessGame, ChessLineScore, ChessOpeningAnalysis, ChessProfile
 from app.services.chess.tactics import evidence_text, refresh_legacy_evidence
@@ -31,6 +31,25 @@ Result = Literal["all", "win", "draw", "loss", "unknown"]
 
 
 UciMove = Annotated[str, Field(pattern=r"^[a-h][1-8][a-h][1-8][qrbn]?$")]
+DrillId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+
+
+class DrillStart(BaseModel):
+    mode: Literal["master", "evaluation", "tactics"]
+    pgn: str = Field(default="", max_length=180_000)
+    side: Literal["both", "white", "black"] = "both"
+    seen: list[Annotated[str, Field(max_length=110)]] = Field(default_factory=list, max_length=30)
+
+
+class DrillRound(BaseModel):
+    round: int = Field(ge=0, le=600)
+
+
+class DrillAnswer(DrillRound):
+    move: UciMove | None = None
+    band: Literal[-2, -1, 0, 1, 2] | None = None
+    intent: Literal["attack", "defense", "quiet"] | None = None
+    note: str = Field(default="", max_length=500)
 
 
 class OpeningPosition(BaseModel):
@@ -89,6 +108,72 @@ async def index(request: Request):
     return templates.TemplateResponse(request=request, name="chess/index.html", context={
         "has_cm_board": (root / "src" / "Chessboard.js").is_file(),
     })
+
+
+@router.get("/drills")
+async def drills_page(request: Request):
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    if not await has_service_access(user.id, "chess"):
+        return RedirectResponse("/", status_code=302)
+    board = Path(__file__).resolve().parents[1] / "static/chess/vendor/cm-chessboard/src/Chessboard.js"
+    return templates.TemplateResponse(request=request, name="chess/drills.html", context={"has_cm_board": board.is_file()})
+
+
+@router.post("/api/drills")
+async def start_drill(payload: DrillStart, user=Depends(require_user)):
+    try:
+        if payload.mode == "master":
+            item = await asyncio.to_thread(drills.master_game, payload.pgn, payload.side)
+        else:
+            item = await drills.random_drill(payload.mode, set(payload.seen))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except drills.EngineUnavailable as error:
+        raise HTTPException(503, str(error)) from None
+    session = await asyncio.to_thread(drill_state.create, user.id, payload.mode, item)
+    return drills.frame(session)
+
+
+async def load_drill(user_id, identity):
+    session = await asyncio.to_thread(drill_state.get, user_id, identity)
+    if session is None:
+        raise HTTPException(404, "Тренировка истекла или недоступна. Начни заново.")
+    return session
+
+
+@router.post("/api/drills/{identity}/answer")
+async def answer_drill(identity: DrillId, payload: DrillAnswer, user=Depends(require_user)):
+    session = await load_drill(user.id, identity)
+    finished = session["mode"] == "master" and session["round"] >= len(session["payload"]["checkpoints"])
+    if session["round"] != payload.round or finished:
+        raise HTTPException(409, "Позиция уже изменилась.")
+    if session["feedback"] is not None:
+        return drills.frame(session)
+    try:
+        feedback = await drills.evaluate_answer(session, payload.move, payload.band, payload.intent, payload.note.strip())
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except drills.EngineUnavailable as error:
+        raise HTTPException(503, str(error)) from None
+    current = await asyncio.to_thread(drill_state.answer, user.id, identity, payload.round, feedback)
+    if current is None or current["round"] != payload.round:
+        raise HTTPException(409, "Позиция уже изменилась.")
+    return drills.frame(current)
+
+
+@router.post("/api/drills/{identity}/next")
+async def next_drill(identity: DrillId, payload: DrillRound, user=Depends(require_user)):
+    session = await load_drill(user.id, identity)
+    if session["mode"] == "master":
+        if session["round"] == payload.round + 1:
+            return drills.frame(session)
+        if session["round"] == payload.round and session["feedback"] is not None:
+            current = await asyncio.to_thread(drill_state.advance, user.id, identity, payload.round)
+            if current and current["round"] == payload.round + 1:
+                return drills.frame(current)
+    raise HTTPException(409, "Сначала ответь в текущей позиции.")
 
 
 @router.get("/api/profiles")

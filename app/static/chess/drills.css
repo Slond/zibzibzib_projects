@@ -1,0 +1,42 @@
+.drill-main .page-intro {margin-bottom:12px}
+.drill-modes {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px}
+.drill-layout {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,.85fr);gap:clamp(16px,3vw,34px);align-items:start}
+.drill-board-column {min-width:0}
+.drill-board-column .board-spot {max-width:620px}
+.drill-panel {min-width:0}
+.drill-panel h2 {font-size:clamp(24px,3.2vw,35px);line-height:1.13;margin:0 0 8px}
+.drill-panel .sub {margin:0 0 12px}
+.drill-navigation:not([hidden]) {display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.drill-navigation [data-nav=position] {margin-inline-start:auto}
+.drill-fields:not([hidden]) {display:grid;gap:7px;justify-items:start}
+.drill-fields .control,.drill-panel textarea {width:100%}
+.drill-fields label,.drill-panel details label {font-size:13px;font-weight:650}
+.drill-fields .button {margin-top:8px}
+.drill-fields input[type=file] {padding:8px}
+.drill-fields input::file-selector-button {margin-inline-end:8px}
+.drill-status {color:var(--green-dark);font-weight:650;margin:12px 0 6px;min-height:1.25em}
+.drill-info {margin-bottom:10px;color:var(--muted);font-size:14px}
+.drill-choices {margin:10px 0 14px;padding:0;border:0}
+.drill-choices legend {font-weight:700;margin-bottom:7px}
+.drill-choices label {display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;margin:5px 0;padding:8px 10px;cursor:pointer}
+.drill-choices label:has(:checked) {border-color:var(--green);background:var(--paper)}
+.drill-choices input {accent-color:var(--green-dark)}
+.drill-panel details {margin:0 0 12px}
+.drill-panel details label {display:block;margin:8px 0 5px}
+.drill-panel textarea {display:block;resize:vertical}
+.drill-actions {display:flex;flex-wrap:wrap;gap:8px}
+.drill-actions button:not([hidden]) {margin:10px 0}
+#drill-feedback h3 {margin:12px 0 4px;font-size:17px}
+#drill-feedback p {margin:7px 0;line-height:1.45}
+.drill-branches {display:grid;gap:6px;margin:8px 0}
+.drill-branch {display:grid;grid-template-columns:1fr auto;gap:4px 10px;text-align:start;width:100%;min-width:0;white-space:normal}
+.drill-branch > span:nth-child(2) {font-variant-numeric:tabular-nums}
+.drill-branch small {grid-column:1/-1;font-weight:400;line-height:1.35}
+.drill-source {font-size:13px;color:var(--muted)}
+.drill-credit {font-size:13px;margin:20px 0 30px;color:var(--muted)}
+.drill-credit a {color:inherit}
+@media (max-width:760px) {
+  .drill-layout {grid-template-columns:minmax(0,1fr)}
+  .drill-board-column {width:min(100%,520px);justify-self:center}
+  .drill-modes .tab {font-size:13px}
+}
