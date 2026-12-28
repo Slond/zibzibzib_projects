@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import chess
+import httpx
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, StreamingResponse
@@ -16,7 +17,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from app.auth import get_current_user, has_service_access
 from app.database import async_session
-from app.services.chess import endgame_course, insights, opening_theory, puzzle_rating, puzzles
+from app.services.chess import endgame_course, insights, opening_theory, puzzle_rating, puzzle_review, puzzles
 from app.services.chess.archive import profile_from_url
 from app.services.chess.models import ChessGame, ChessLineScore, ChessOpeningAnalysis, ChessProfile
 from app.services.chess.tactics import evidence_text, refresh_legacy_evidence
@@ -452,6 +453,19 @@ def load_puzzle(database, identity):
 @router.get("/api/puzzles/{identity}")
 def first_puzzle_position(identity: PuzzleId, user=Depends(require_user), database=Depends(puzzle_database)):
     return puzzles.start(load_puzzle(database, identity))
+
+
+@router.get("/api/puzzles/{identity}/game")
+async def puzzle_source_game(identity: PuzzleId, user=Depends(require_user), database=Depends(puzzle_database)):
+    row = load_puzzle(database, identity)
+    if not await asyncio.to_thread(puzzle_rating.completed, user.id, identity):
+        raise HTTPException(403, "Сначала заверши задачу.")
+    try:
+        return await puzzle_review.replay(row)
+    except puzzle_review.GameUnavailable as error:
+        raise HTTPException(404, str(error)) from None
+    except httpx.HTTPError:
+        raise HTTPException(503, "Не удалось загрузить партию с Lichess. Попробуй ещё раз.") from None
 
 
 @router.post("/api/puzzles/{identity}/start")

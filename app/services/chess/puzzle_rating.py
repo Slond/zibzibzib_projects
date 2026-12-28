@@ -44,6 +44,13 @@ def profile(db, user_id):
     return {"rating": round(row["points"]), "calibration": min(row["played"], CALIBRATION), "target": CALIBRATION}
 
 
+def completed(user_id, identity):
+    with state() as db:
+        return db.execute(
+            "SELECT 1 FROM rated_puzzle WHERE user_id=? AND puzzle=?", (user_id, identity)
+        ).fetchone() is not None
+
+
 def initialize(db, user_id, recent):
     seed = round(sum(recent) / len(recent)) if recent else 800
     db.execute("INSERT OR IGNORE INTO rating(user_id, points) VALUES (?,?)", (user_id, seed))

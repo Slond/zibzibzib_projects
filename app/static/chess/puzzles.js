@@ -1,9 +1,13 @@
 import {drawBoard, updateReviewBoard} from "./board.js?v=10";
+import {notation} from "./review.js?v=3";
 
 const byId = id => document.getElementById(id);
 const form = byId("puzzle-form");
 const board = byId("puzzle-board");
 const coach = byId("puzzle-coach");
+const reviewDialog = byId("puzzle-review");
+const reviewBoard = byId("puzzle-review-board");
+const reviewMoves = byId("puzzle-review-moves");
 const formatter = new Intl.NumberFormat("ru-RU");
 const initial = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const text = value => String(value ?? "").replace(/[&<>"']/g, char =>
@@ -23,13 +27,16 @@ let promotion;
 let feedback = "";
 let complete = false;
 let over = false;
-let link;
+let hasSourceGame = false;
 let startRequest;
 let rating;
 let change = "";
+let review;
+let reviewStep;
+let reviewRequest;
 
-async function request(path, body) {
-  const options = {headers: {Accept: "application/json"}};
+async function request(path, body, signal) {
+  const options = {headers: {Accept: "application/json"}, signal};
   if (body !== undefined) {
     options.method = "POST";
     options.headers["Content-Type"] = "application/json";
@@ -51,15 +58,6 @@ function showError(error) {
 function button(label, action, secondary = true, disabled = false) {
   return '<button type="button" class="button' + (secondary ? ' outline' : '') + '" data-puzzle="' + action + '"' +
     (disabled ? " disabled" : "") + ">" + text(label) + "</button>";
-}
-
-function safeLink(value) {
-  try {
-    const url = new URL(value);
-    return url.origin === "https://lichess.org" ? url.href : "";
-  } catch {
-    return "";
-  }
 }
 
 function renderRating() {
@@ -89,7 +87,6 @@ function renderCoach() {
     return;
   }
   const title = complete ? "Задача " + (index + 1) + " завершена" : puzzle.orientation === "white" ? "Ход белых" : "Ход чёрных";
-  const game = safeLink(link);
   coach.innerHTML = '<div class="puzzle-meta"><span>Задача ' + (index + 1) + ' из ' + session.ids.length +
     '</span><span>Сложность ' + puzzle.rating + '</span></div>' + track + '<h2>' + title + '</h2><p class="puzzle-feedback" role="status">' +
     text(promotion ? "Выбери фигуру на доске." : feedback || "Найди сильнейший ход.") + "</p>" +
@@ -97,7 +94,7 @@ function renderCoach() {
     (complete ? '<div class="puzzle-meta">' + puzzle.topics.map(topic => '<span>' + text(topic) + '</span>').join("") + '</div>' : '') +
     '<div class="puzzle-actions">' +
     (complete ? button(index === session.ids.length - 1 ? "Результат серии" : "Следующая задача", "next", false) +
-      (game ? '<a class="button text" href="' + text(game) + '" target="_blank" rel="noopener">Исходная партия</a>' : "") :
+      (hasSourceGame ? button("Разобрать партию", "review") : "") :
       button(hint ? "Сыграть следующий ход" : "Подсказка", "hint", true, busy || Boolean(promotion)) +
       button("Показать решение", "reveal", true, busy || Boolean(promotion)) + button("Пропустить", "skip", true, busy || Boolean(promotion))) +
     "</div>";
@@ -233,14 +230,84 @@ async function perform(action, uci) {
 function finish(result, game) {
   results[index] = result;
   complete = true;
-  link = game;
+  hasSourceGame = Boolean(game);
+}
+
+function showReviewStep(ply) {
+  const last = review.positions.length - 1;
+  reviewStep = Math.max(0, Math.min(ply, last));
+  const entry = review.positions[reviewStep];
+  const options = {orientation: review.orientation, highlight: entry.uci};
+  if (!updateReviewBoard(reviewBoard, entry.fen, options)) {
+    drawBoard(reviewBoard, entry.fen, options);
+  }
+
+  const previous = reviewMoves.querySelector('[aria-current="step"]');
+  previous?.setAttribute("aria-current", "false");
+  const current = reviewMoves.querySelector('[data-value="' + reviewStep + '"]');
+  if (current) {
+    current.setAttribute("aria-current", "step");
+    const scroll = current.closest(".notation-scroll");
+    const row = current.getBoundingClientRect();
+    const viewport = scroll.getBoundingClientRect();
+    if (row.top < viewport.top) scroll.scrollTop -= viewport.top - row.top;
+    if (row.bottom > viewport.bottom) scroll.scrollTop += row.bottom - viewport.bottom;
+  }
+  const disabled = {
+    first: reviewStep === 0, previous: reviewStep === 0,
+    next: reviewStep === last, last: reviewStep === last, puzzle: review.step === null,
+  };
+  for (const control of reviewDialog.querySelectorAll("[data-review-step]")) {
+    control.disabled = disabled[control.dataset.reviewStep];
+  }
+}
+
+async function loadReview() {
+  if (reviewRequest) return;
+  const status = byId("puzzle-review-status");
+  const body = byId("puzzle-review-body");
+  const retry = byId("puzzle-review-retry");
+  const controller = new AbortController();
+  reviewRequest = controller;
+  body.hidden = true;
+  if (document.activeElement === retry) reviewDialog.querySelector("[autofocus]").focus();
+  retry.hidden = true;
+  status.textContent = "Загружаем ходы партии…";
+  status.hidden = false;
+  try {
+    const data = await request("/" + puzzle.id + "/game", undefined, controller.signal);
+    if (!reviewDialog.open || reviewRequest !== controller) return;
+    review = data;
+    const result = review.result === "*" ? "" : " · " + review.result;
+    byId("puzzle-review-players").textContent = review.white + " — " + review.black + result;
+    reviewMoves.innerHTML = notation(review.positions, [], review.step ?? 0, text);
+    body.hidden = false;
+    status.hidden = review.step !== null;
+    status.textContent = review.step === null ? "Позиция задачи не найдена. Открыто начало партии." : "";
+    showReviewStep(review.step ?? 0);
+  } catch (error) {
+    if (controller.signal.aborted || !reviewDialog.open) return;
+    status.textContent = error.message;
+    retry.hidden = false;
+  } finally {
+    if (reviewRequest === controller) reviewRequest = null;
+  }
+}
+
+function navigateReview(direction) {
+  if (!review) return;
+  const target = {
+    first: 0, previous: reviewStep - 1, next: reviewStep + 1,
+    last: review.positions.length - 1, puzzle: review.step,
+  }[direction];
+  if (target !== null) showReviewStep(target);
 }
 
 async function loadPuzzle(current) {
   busy = true;
   complete = false;
   hint = "";
-  link = null;
+  hasSourceGame = false;
   promotion = null;
   feedback = "";
   helped = false;
@@ -347,7 +414,32 @@ coach.addEventListener("click", event => {
     }
   } else if (action === "hint" || action === "reveal") {
     perform(action);
+  } else if (action === "review" && complete && hasSourceGame) {
+    reviewDialog.showModal();
+    loadReview();
   }
 });
+
+reviewDialog.addEventListener("click", event => {
+  const control = event.target.closest("[data-review-step]");
+  if (control) navigateReview(control.dataset.reviewStep);
+  const move = event.target.closest("[data-action=step]");
+  if (move && review) showReviewStep(Number(move.dataset.value));
+});
+document.addEventListener("keydown", event => {
+  const direction = {ArrowLeft: "previous", ArrowRight: "next", Home: "first", End: "last"}[event.key];
+  if (!direction || !reviewDialog.open || !review || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  navigateReview(direction);
+});
+reviewDialog.addEventListener("close", () => {
+  reviewRequest?.abort();
+  reviewRequest = null;
+  review = null;
+  reviewBoard.chessboard?.destroy();
+  reviewBoard.chessboard = null;
+  reviewBoard.replaceChildren();
+});
+byId("puzzle-review-retry").addEventListener("click", loadReview);
 
 initialize();

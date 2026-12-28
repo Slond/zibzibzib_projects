@@ -10,9 +10,9 @@
   <link rel="stylesheet" href="/static/chess/vendor/cm-chessboard/assets/extensions/arrows/arrows.css">
   {% endif %}
   <link rel="stylesheet" href="/static/chess/styles.css?v=9">
-  <link rel="stylesheet" href="/static/chess/puzzles.css?v=2">
+  <link rel="stylesheet" href="/static/chess/puzzles.css?v=3">
   <script defer src="/static/chess/pieces.js"></script>
-  <script type="module" src="/static/chess/puzzles.js?v=3"></script>
+  <script type="module" src="/static/chess/puzzles.js?v=4"></script>
 </head>
 <body data-cm-board="{{ 'true' if has_cm_board else 'false' }}">
 <header class="top"><div class="shell">
@@ -46,5 +46,27 @@
   </div>
   <footer class="puzzle-credit"><a href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener">Источник задач · Lichess, CC0</a></footer>
 </main>
+<dialog id="puzzle-review" aria-labelledby="puzzle-review-title">
+  <header class="detail-heading puzzle-review-heading">
+    <h2 id="puzzle-review-title">Разбор партии</h2>
+    <form method="dialog"><button class="button outline" type="submit" autofocus>Закрыть</button></form>
+  </header>
+  <p id="puzzle-review-status" role="status" hidden></p>
+  <button id="puzzle-review-retry" class="button outline" type="button" hidden>Повторить загрузку</button>
+  <div id="puzzle-review-body" hidden>
+    <div class="board-spot" id="puzzle-review-board" aria-label="Позиция в партии"></div>
+    <div class="review-sidebar">
+      <p class="sub" id="puzzle-review-players"></p>
+      <div class="review-navigation" aria-label="Навигация по партии">
+        <button class="review-arrow" type="button" data-review-step="first" aria-label="К началу">|‹</button>
+        <button class="review-arrow" type="button" data-review-step="previous" aria-label="Предыдущий ход">‹</button>
+        <button class="review-arrow" type="button" data-review-step="next" aria-label="Следующий ход">›</button>
+        <button class="review-arrow" type="button" data-review-step="last" aria-label="К концу">›|</button>
+        <button class="button text" type="button" data-review-step="puzzle">К задаче</button>
+      </div>
+      <div id="puzzle-review-moves"></div>
+    </div>
+  </div>
+</dialog>
 </body>
 </html>
