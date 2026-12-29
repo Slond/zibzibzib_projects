@@ -5,6 +5,8 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import random
+import sqlite3
+from contextlib import closing
 
 import chess
 import chess.engine
@@ -43,6 +45,22 @@ async def engine_for_drill():
         if transport is not None:
             transport.close()
         ENGINE_SLOTS.release()
+
+
+def catalog(query=None, game_id=None):
+    path = Path("data/masters.sqlite3")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if query is not None:
+            words = query.lower().replace(",", " ").split()[:6]
+            where = " AND ".join("instr(search, ?) > 0" for word in words) or "1"
+            rows = db.execute(f"SELECT id,label FROM games WHERE {where} ORDER BY id LIMIT 40", words)
+            return [{"id": key, "label": label} for key, label in rows]
+        if game_id == 0:
+            game_id = random.randint(1, db.execute("SELECT max(id) FROM games").fetchone()[0])
+        row = db.execute("SELECT pgn FROM games WHERE id=?", (game_id,)).fetchone()
+        if not row:
+            raise ValueError("Партия не найдена.")
+        return row[0]
 
 
 def master_game(pgn, side):

@@ -35,6 +35,7 @@ DrillId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
 
 class DrillStart(BaseModel):
+    game_id: int | None = Field(default=None, ge=0, le=2147483647)
     mode: Literal["master", "evaluation", "tactics"]
     pgn: str = Field(default="", max_length=180_000)
     side: Literal["both", "white", "black"] = "both"
@@ -121,11 +122,19 @@ async def drills_page(request: Request):
     return templates.TemplateResponse(request=request, name="chess/drills.html", context={"has_cm_board": board.is_file()})
 
 
+@router.get("/api/drills/games")
+def search_games(q: str = "", user=Depends(require_user)):
+    return drills.catalog(query=q[:120])
+
+
 @router.post("/api/drills")
 async def start_drill(payload: DrillStart, user=Depends(require_user)):
     try:
         if payload.mode == "master":
-            item = await asyncio.to_thread(drills.master_game, payload.pgn, payload.side)
+            pgn = payload.pgn
+            if payload.game_id is not None:
+                pgn = await asyncio.to_thread(drills.catalog, game_id=payload.game_id)
+            item = await asyncio.to_thread(drills.master_game, pgn, payload.side)
         else:
             item = await drills.random_drill(payload.mode, set(payload.seen))
     except ValueError as error:

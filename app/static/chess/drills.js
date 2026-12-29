@@ -9,7 +9,7 @@ const feedback = byId("drill-feedback");
 const modes = Array.from(document.querySelectorAll("[data-mode]"));
 const initialFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const details = {
-  master: ["Угадай ход гроссмейстера", "Загрузи PGN. Тьютор сыграет ходы партии до остановки, затем сравнит твой ход с ходом из PGN и вариантами Stockfish."],
+  master: ["Угадай ход гроссмейстера", "Выбери партию из базы или загрузи свой PGN. Тьютор сыграет ходы партии до остановки, затем сравнит твой ход с ходом из партии и вариантами Stockfish."],
   evaluation: ["Оценка позиции", "Оцени позицию с точки зрения белых и чёрных. После ответа можно посмотреть варианты за сторону, которая ходит."],
   tactics: ["Есть ли здесь тактика?", "Определи, что нужно сделать в позиции, и выбери ход на доске."],
 };
@@ -256,7 +256,7 @@ function renderControls() {
   byId("drill-instructions").textContent = session ? "" : prompt;
   byId("drill-instructions").hidden = Boolean(session);
   masterForm.hidden = mode !== "master" || Boolean(session);
-  masterForm.querySelector("button").disabled = busy;
+  masterForm.querySelectorAll("button").forEach(button => button.disabled = busy);
   byId("drill-random").hidden = mode === "master" || Boolean(session);
   byId("drill-random").disabled = busy;
   for (const tab of modes) {
@@ -420,8 +420,41 @@ for (const tab of modes) {
   });
 }
 
-masterForm.addEventListener("submit", async event => {
+const gameList = byId("game-list");
+const gameQuery = byId("game-query");
+let searchTimer;
+let searchVersion = 0;
+function refreshGames() {
+  const version = ++searchVersion;
+  clearTimeout(searchTimer);
+  gameList.replaceChildren(new Option("Ищу партии…", ""));
+  searchTimer = setTimeout(async () => {
+    try {
+      const response = await fetch("/chess/api/drills/games?q=" + encodeURIComponent(gameQuery.value));
+      if (!response.ok) throw new Error();
+      const games = await response.json();
+      if (version !== searchVersion) return;
+      gameList.replaceChildren(...games.map(game => new Option(game.label, game.id)));
+      if (!games.length) gameList.add(new Option("Партий не найдено", ""));
+    } catch {
+      if (version === searchVersion) gameList.replaceChildren(new Option("Ошибка загрузки базы", ""));
+    }
+  }, 300);
+}
+gameQuery.addEventListener("input", refreshGames);
+refreshGames();
+
+function playGame(id) {
+  if (!busy && !session && id !== "") {
+    start({mode: "master", game_id: Number(id), side: byId("drill-side").value});
+  }
+}
+masterForm.addEventListener("submit", event => {
   event.preventDefault();
+  playGame(gameList.value);
+});
+byId("game-shuffle").addEventListener("click", () => playGame(0));
+byId("upload-game").addEventListener("click", async () => {
   const file = byId("drill-pgn").files[0];
   if (!file || busy) return;
   if (file.size > 720_000) {
